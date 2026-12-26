@@ -1,0 +1,22 @@
+{
+  "name": "wavescape",
+  "version": "0.1.0",
+  "description": "Wavescape — Web rebuild of the GGJ '17 wave-sculpting arcade game (Pure Lit + PixiJS + Procedural Web Audio)",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "preview": "web-dev-server --root-dir dist --port 8080"
+  },
+  "dependencies": {
+    "lit": "^3.2.1",
+    "pixi.js": "^8.6.6"
+  },
+  "devDependencies": {
+    "@web/dev-server": "^0.4.6",
+    "@web/dev-server-esbuild": "^1.0.3",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3"
+  }
+}

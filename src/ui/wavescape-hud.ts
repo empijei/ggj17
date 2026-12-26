@@ -1,0 +1,470 @@
+import { LitElement, css, html, svg } from 'lit';
+import { customElement, property } from 'lit/decorators.js';
+import type { HudSnapshot, WaveShape } from '../types.ts';
+import { ALL_WAVE_SHAPES } from '../types.ts';
+
+const SHAPE_LABELS: Record<WaveShape, { key: string; name: string }> = {
+  sine: { key: '1', name: 'SINE' },
+  triangle: { key: '2', name: 'TRI' },
+  saw: { key: '3', name: 'SAW' },
+  square: { key: '4', name: 'SQR' },
+};
+
+@customElement('wavescape-hud')
+export class WavescapeHud extends LitElement {
+  @property({ attribute: false })
+  snapshot: HudSnapshot | null = null;
+
+  static override styles = css`
+    :host {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 18px 22px;
+      z-index: 10;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(10, 13, 24, 0.64);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(10px);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #f2f6ff;
+    }
+
+    .level-tag {
+      font-weight: 700;
+      color: #57f7ff;
+    }
+
+    .progress-wrap {
+      flex: 1;
+      max-width: 360px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 6px;
+    }
+
+    .progress-track {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #57f7ff, #3bf5d0);
+      transition: width 80ms linear;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: rgba(242, 246, 255, 0.78);
+    }
+
+    .right-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pickup-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .pickup-badge.pop {
+      transform: scale(1.2);
+    }
+
+    .amber-dot {
+      width: 10px;
+      height: 10px;
+      background: #ff9f1c;
+      clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+      box-shadow: 0 0 10px #ffb84d;
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(10, 13, 24, 0.64);
+      backdrop-filter: blur(10px);
+      color: #f2f6ff;
+      font-size: 14px;
+      transition:
+        background 140ms ease,
+        border-color 140ms ease,
+        transform 120ms ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(87, 247, 255, 0.6);
+      transform: translateY(-1px);
+    }
+
+    .center-banners {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin-top: auto;
+      margin-bottom: 14px;
+    }
+
+    .checkpoint-banner {
+      padding: 7px 18px;
+      border-radius: 999px;
+      background: rgba(16, 48, 52, 0.78);
+      border: 1px solid rgba(59, 245, 208, 0.65);
+      color: #9bfce7;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      backdrop-filter: blur(8px);
+      animation: fadeSlide 260ms ease-out;
+    }
+
+    .tutorial-toast {
+      max-width: 560px;
+      padding: 12px 20px;
+      border-radius: 14px;
+      background: rgba(9, 12, 22, 0.8);
+      border: 1px solid rgba(87, 247, 255, 0.45);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(12px);
+      text-align: center;
+      animation: fadeSlide 260ms ease-out;
+    }
+
+    .tutorial-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: #57f7ff;
+      margin-bottom: 4px;
+    }
+
+    .tutorial-hint {
+      font-size: 14px;
+      color: #f4f7fb;
+      line-height: 1.4;
+    }
+
+    .bottom-bar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .meters {
+      display: flex;
+      gap: 12px;
+    }
+
+    .meter-card {
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(10, 13, 24, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px);
+      min-width: 118px;
+      opacity: 1;
+      transition: opacity 200ms ease;
+    }
+
+    .meter-card.locked {
+      opacity: 0.42;
+    }
+
+    .meter-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: rgba(242, 246, 255, 0.72);
+      margin-bottom: 5px;
+    }
+
+    .meter-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff3b9a, #57f7ff);
+    }
+
+    .shapes-bar {
+      pointer-events: auto;
+      display: flex;
+      gap: 8px;
+      padding: 6px;
+      border-radius: 14px;
+      background: rgba(10, 13, 24, 0.64);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px);
+    }
+
+    .shape-btn {
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 11px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(242, 246, 255, 0.85);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      transition:
+        background 130ms ease,
+        border-color 130ms ease,
+        transform 120ms ease;
+    }
+
+    .shape-btn svg {
+      width: 22px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .shape-btn.active {
+      background: rgba(87, 247, 255, 0.22);
+      border-color: #57f7ff;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(87, 247, 255, 0.28);
+    }
+
+    .shape-btn.locked {
+      opacity: 0.28;
+      cursor: not-allowed;
+    }
+
+    .shape-btn:not(.locked):hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: translateY(-1px);
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.12);
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    @keyframes fadeSlide {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  `;
+
+  private renderShapeIcon(shape: WaveShape) {
+    switch (shape) {
+      case 'sine':
+        return svg`<svg viewBox="0 0 24 14"><path d="M1 7 C 5 0, 9 0, 12 7 C 15 14, 19 14, 23 7"/></svg>`;
+      case 'triangle':
+        return svg`<svg viewBox="0 0 24 14"><path d="M1 7 L 7 2 L 17 12 L 23 7"/></svg>`;
+      case 'saw':
+        return svg`<svg viewBox="0 0 24 14"><path d="M1 12 L 12 2 L 12 12 L 23 2"/></svg>`;
+      case 'square':
+        return svg`<svg viewBox="0 0 24 14"><path d="M1 12 L 1 2 L 12 2 L 12 12 L 23 12 L 23 2"/></svg>`;
+    }
+  }
+
+  private onSelectShape(shape: WaveShape, unlocked: boolean): void {
+    if (!unlocked) return;
+    this.dispatchEvent(
+      new CustomEvent<WaveShape>('select-shape', {
+        detail: shape,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private emitAction(name: string): void {
+    this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true }));
+  }
+
+  override render() {
+    const s = this.snapshot;
+    if (!s || s.screen === 'menu') return html``;
+
+    const freqPct = Math.round(
+      ((s.wave.frequency - s.limits.minFrequency) /
+        Math.max(0.001, s.limits.maxFrequency - s.limits.minFrequency)) *
+        100,
+    );
+    const ampPct = Math.round(
+      ((s.wave.amplitude - s.limits.minAmplitude) /
+        Math.max(0.001, s.limits.maxAmplitude - s.limits.minAmplitude)) *
+        100,
+    );
+    const recentlyPickedUp = performance.now() - s.lastPickupAt < 260;
+
+    return html`
+      <div class="top-bar">
+        <div class="pill">
+          <span class="level-tag">01</span>
+          <span>${s.levelName}</span>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-track">
+            <div
+              class="progress-fill"
+              style="width: ${Math.round(s.progress * 100)}%"
+            ></div>
+          </div>
+          <div class="progress-meta">
+            <span>${Math.round(s.progress * 100)}%</span>
+            <span>${s.slowMoActive ? 'RESPAWN SYNC' : `${s.elapsedSeconds.toFixed(1)}s`}</span>
+          </div>
+        </div>
+
+        <div class="right-group">
+          <div class="pill pickup-badge ${recentlyPickedUp ? 'pop' : ''}">
+            <span class="amber-dot"></span>
+            <span>${s.collected} / ${s.totalCollectibles}</span>
+          </div>
+
+          <button
+            class="icon-btn"
+            title="${s.muted ? 'Unmute audio' : 'Mute audio'}"
+            @click=${() => this.emitAction('toggle-mute')}
+          >
+            ${s.muted ? '🔇' : '🔊'}
+          </button>
+
+          <button
+            class="icon-btn"
+            title="Pause (Space / Esc)"
+            @click=${() => this.emitAction('toggle-pause')}
+          >
+            ❚❚
+          </button>
+        </div>
+      </div>
+
+      <div class="center-banners">
+        ${s.checkpointBanner
+          ? html`<div class="checkpoint-banner">${s.checkpointBanner}</div>`
+          : null}
+        ${s.activeTutorial
+          ? html`
+              <div class="tutorial-toast">
+                <div class="tutorial-title">${s.activeTutorial.title}</div>
+                <div class="tutorial-hint">
+                  ${s.activeInputDevice === 'gamepad'
+                    ? s.activeTutorial.hintGamepad
+                    : s.activeTutorial.hintKeyboard}
+                </div>
+              </div>
+            `
+          : null}
+      </div>
+
+      <div class="bottom-bar">
+        <div class="meters">
+          <div class="meter-card ${s.permissions.frequency ? '' : 'locked'}">
+            <div class="meter-head">
+              <span>FREQ (A/D)</span>
+              <span>${s.wave.frequency.toFixed(2)}</span>
+            </div>
+            <div class="meter-bar">
+              <div class="meter-fill" style="width: ${freqPct}%"></div>
+            </div>
+          </div>
+
+          <div class="meter-card ${s.permissions.amplitude ? '' : 'locked'}">
+            <div class="meter-head">
+              <span>AMP (W/S)</span>
+              <span>${s.permissions.amplitude ? s.wave.amplitude.toFixed(2) : 'LOCKED'}</span>
+            </div>
+            <div class="meter-bar">
+              <div class="meter-fill" style="width: ${ampPct}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="shapes-bar">
+          ${ALL_WAVE_SHAPES.map((shape) => {
+            const unlocked = s.permissions.shapes.includes(shape);
+            const active = s.wave.shape === shape;
+            const meta = SHAPE_LABELS[shape];
+            return html`
+              <button
+                class="shape-btn ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}"
+                ?disabled=${!unlocked}
+                @click=${() => this.onSelectShape(shape, unlocked)}
+              >
+                <span class="kbd">${meta.key}</span>
+                ${this.renderShapeIcon(shape)}
+                <span>${meta.name}</span>
+              </button>
+            `;
+          })}
+        </div>
+      </div>
+    `;
+  }
+}

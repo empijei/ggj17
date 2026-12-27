@@ -76,11 +76,11 @@ interface SavedCheckpoint {
   label: string;
 }
 
-const AMP_CHANGE_SPEED = 3.2;
-const FREQ_CHANGE_BASE = 0.55;
-const FREQ_CHANGE_SCALE = 1.25;
-const PARTICLE_COLLISION_RADIUS = 0.25;
-const COLLECTIBLE_RADIUS = 0.42;
+const AMP_CHANGE_SPEED = 2.6;
+const FREQ_CHANGE_BASE = 0.42;
+const FREQ_CHANGE_SCALE = 0.95;
+const PARTICLE_COLLISION_RADIUS = 0.21;
+const COLLECTIBLE_RADIUS = 0.46;
 const WORLD_HALF_HEIGHT = 5.0;
 const RESPAWN_DELAY = 0.72;
 const SLOW_MO_DURATION = 1.85;
@@ -430,11 +430,11 @@ export class GameEngine {
           this.wave.shape === 'square') ||
         (this.activeTutorial.action === 'any-shape' &&
           this.wave.shape !== 'sine');
-      if (done && this.tutorialShownElapsed > 0.55) {
+      if (done && this.tutorialShownElapsed > 1.6) {
         this.dismissedTutorials.add(this.activeTutorial.id);
         this.activeTutorial = null;
         this.emitHud();
-      } else if (this.wave.offset > this.activeTutorial.x + 28) {
+      } else if (this.wave.offset > this.activeTutorial.x + 36) {
         this.dismissedTutorials.add(this.activeTutorial.id);
         this.activeTutorial = null;
         this.emitHud();

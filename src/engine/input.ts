@@ -16,14 +16,14 @@ export interface InputFrame {
 }
 
 const KEY_TO_SHAPE: Record<string, WaveShape> = {
-  Digit1: 'sine',
   KeyH: 'sine',
-  Digit2: 'triangle',
   KeyJ: 'triangle',
-  Digit3: 'saw',
   KeyK: 'saw',
-  Digit4: 'square',
   KeyL: 'square',
+  Digit1: 'sine',
+  Digit2: 'triangle',
+  Digit3: 'saw',
+  Digit4: 'square',
 };
 
 export class InputManager {

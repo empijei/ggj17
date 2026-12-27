@@ -57,7 +57,7 @@ Before building, keep track of the original features and half-finished ideas fou
   - [x] Implement sub-stepped / swept collision detection (circle/point vs. AABB, oriented boxes, circles, and polygons) to prevent tunneling at high frequencies.
   - [x] Add death explosion particle burst, brief hit-stop/screen shake, and clean respawn transition.
 - [x] **Multi-Device Input System**
-  - [x] **Keyboard**: `W/S` or `Up/Down` (amplitude), `A/D` or `Left/Right` (frequency), `1-4` or `H/J/K/L` (waveforms), `Space`/`Esc` (pause), `R` (quick restart).
+  - [x] **Keyboard**: `W/S` or `Up/Down` (amplitude), `A/D` or `Left/Right` (frequency), `H/J/K/L` (default waveforms, `1-4` aliases), `Space`/`Esc` (pause), `R` (quick restart).
   - [x] **Gamepad API**: Support standard controllers (left stick for amplitude/frequency, face buttons for waveforms, Start to pause, bumpers/triggers for expanded abilities) with deadzone handling.
   - [x] **Mouse / Touch (Web-friendly)**: Design an optional pointer/touch control scheme (e.g., 2D drag pad for amplitude/frequency + quick waveform buttons) so the game is playable on laptops and tablets.
 

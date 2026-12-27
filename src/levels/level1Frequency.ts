@@ -1,39 +1,42 @@
 import type { LevelDef } from '../types.ts';
 
 /**
- * Level 01: FREQUENCY
+ * Level 01: FREQUENCY (Tutorial)
  *
- * Inspired by the original GGJ '17 Level1_Frequency (indigo -> blue -> teal gradient,
- * vertical PCB circuit pillars, glowing accents) and expanded into a full vertical slice
- * showcasing Frequency modulation, Amplitude corridors, and Square-wave Phase-Teleporting.
+ * A calm, generously spaced introductory level designed to let the player
+ * comfortably learn each core wave mechanic one at a time:
+ *   1. Frequency (A/D or Left/Right) — wide alternating pillars
+ *   2. Amplitude (W/S or Up/Down) — spacious tunnel & compact center core
+ *   3. Waveforms (H/J/K/L) & Square Phase-Teleport (L) — open sandbox + long center rail
+ *   4. Gentle Finale combining frequency, amplitude, and shape control
  */
 export const LEVEL_1_FREQUENCY: LevelDef = {
   id: 'level-1-frequency',
   index: 1,
   name: 'FREQUENCY',
-  subtitle: '01 // MODULATE WAVELENGTH & PHASE',
-  length: 185,
-  bpm: 116,
+  subtitle: '01 // TUTORIAL — LEARN TO SCULPT THE WAVE',
+  length: 215,
+  bpm: 108,
   initialWave: {
     shape: 'sine',
-    amplitude: 2.6,
-    frequency: 0.85,
-    speed: 4.7,
+    amplitude: 2.35,
+    frequency: 0.72,
+    speed: 3.0,
     offset: 0,
     phaseRad: 0,
   },
   limits: {
-    minAmplitude: 0.35,
+    minAmplitude: 0.25,
     maxAmplitude: 3.8,
-    minFrequency: 0.35,
-    maxFrequency: 2.1,
+    minFrequency: 0.3,
+    maxFrequency: 1.9,
   },
   initialPermissions: {
     amplitude: true,
     frequency: true,
     shapes: ['sine'],
   },
-  // Rich purple -> cerulean -> emerald-teal progression inspired by old/Assets/Resources/Levels/Frequency.png
+  // Purple -> cerulean -> emerald-teal progression inspired by old/Assets/Resources/Levels/Frequency.png
   backgroundStops: [
     { t: 0.0, topColor: 0x2c2459, bottomColor: 0x4b3f82 },
     { t: 0.35, topColor: 0x263f78, bottomColor: 0x3b6ca8 },
@@ -41,14 +44,14 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
     { t: 1.0, topColor: 0x16294a, bottomColor: 0x218b7e },
   ],
   checkpoints: [
-    { id: 'cp-1', x: 48, label: 'CHECKPOINT 01 // AMPLITUDE' },
-    { id: 'cp-2', x: 95, label: 'CHECKPOINT 02 // WAVEFORMS' },
-    { id: 'cp-3', x: 146, label: 'CHECKPOINT 03 // FINALE' },
+    { id: 'cp-1', x: 52, label: 'CHECKPOINT 01 // AMPLITUDE' },
+    { id: 'cp-2', x: 108, label: 'CHECKPOINT 02 // WAVEFORMS (H J K L)' },
+    { id: 'cp-3', x: 172, label: 'CHECKPOINT 03 // FINALE' },
   ],
   activators: [
     {
       id: 'act-shapes',
-      x: 95,
+      x: 108,
       permissions: {
         amplitude: true,
         frequency: true,
@@ -59,95 +62,77 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
   tutorials: [
     {
       id: 'tut-freq',
-      x: 2,
-      title: 'SCULPT THE WAVE',
+      x: 1.5,
+      title: 'LESSON 1 — FREQUENCY',
       hintKeyboard:
-        'A / D (← / →) tunes frequency • W / S (↑ / ↓) adjusts amplitude',
+        'Hold A / D (or ← / →) to compress & stretch the wave around the pillars',
       hintGamepad:
-        'Tilt Left Stick ← / → for frequency • ↑ / ↓ for amplitude',
+        'Tilt Left Stick ← / → to compress & stretch the wave around the pillars',
       action: 'frequency',
     },
     {
-      id: 'tut-amp',
-      x: 50,
-      title: 'NARROW CORRIDOR AHEAD',
-      hintKeyboard: 'Hold S / ↓ to shrink amplitude and glide through the tunnel',
-      hintGamepad: 'Tilt Left Stick ↓ to shrink amplitude and glide through',
+      id: 'tut-amp-shrink',
+      x: 53.5,
+      title: 'LESSON 2 — AMPLITUDE',
+      hintKeyboard:
+        'Hold S / ↓ to shrink wave height for the corridor, then W / ↑ to grow around the core',
+      hintGamepad:
+        'Tilt Left Stick ↓ to shrink for the corridor, then ↑ to grow around the core',
       action: 'amplitude',
     },
     {
       id: 'tut-square',
-      x: 96,
-      title: 'WAVEFORMS + PHASE TELEPORT',
+      x: 109.5,
+      title: 'LESSON 3 — WAVEFORMS & PHASE TELEPORT',
       hintKeyboard:
-        'Press 4 (or L) for SQUARE — vertical edges teleport across center rails!',
+        'Press H (Sine) J (Tri) K (Saw) L (Square) — Square edges teleport across cyan rails!',
       hintGamepad:
-        'Press Y for SQUARE — vertical edges teleport across center rails!',
+        'Press A/B/X/Y to morph shape — Y (Square) teleports across cyan center rails!',
       action: 'shape-square',
     },
   ],
   obstacles: [
-    // ==================== SECTION 1: FREQUENCY PILLARS (X: 16..44) ====================
-    // Wide alternating circuit pillars matching Frequency.png
+    // ==================== LESSON 1: FREQUENCY PILLARS (X: 20..44) ====================
+    // Very wide spacing (12 units apart = 4 full seconds between pillars) & generous gaps
     {
       id: 's1-p1',
       kind: 'rect',
-      x: 17,
-      y: 2.55,
-      width: 1.45,
-      height: 6.1,
+      x: 20,
+      y: 3.15,
+      width: 1.35,
+      height: 4.9,
       accentColor: 0xff3b9a,
       style: 'circuit-pillar',
     },
     {
       id: 's1-p2',
       kind: 'rect',
-      x: 23.5,
-      y: -2.55,
-      width: 1.45,
-      height: 6.1,
+      x: 32,
+      y: -3.15,
+      width: 1.35,
+      height: 4.9,
       accentColor: 0xffb020,
       style: 'circuit-pillar',
     },
     {
       id: 's1-p3',
       kind: 'rect',
-      x: 29.5,
-      y: 2.6,
-      width: 1.5,
-      height: 6.0,
-      accentColor: 0xff5a5f,
-      style: 'circuit-pillar',
-    },
-    {
-      id: 's1-p4',
-      kind: 'rect',
-      x: 34.8,
-      y: -2.6,
-      width: 1.4,
-      height: 6.0,
+      x: 44,
+      y: 2.95,
+      width: 1.35,
+      height: 5.3,
       accentColor: 0x3bf5d0,
       style: 'circuit-pillar',
     },
-    {
-      id: 's1-p5',
-      kind: 'rect',
-      x: 42.5,
-      y: 2.5,
-      width: 1.55,
-      height: 6.2,
-      accentColor: 0xff3b9a,
-      style: 'circuit-pillar',
-    },
 
-    // ==================== SECTION 2: AMPLITUDE CORRIDORS (X: 56..91) ====================
-    // Narrow mid-lane tunnel: compress amplitude below ~1.25 to glide cleanly through
+    // ==================== LESSON 2: AMPLITUDE CORRIDOR & CORE (X: 66..98) ====================
+    // Spacious mid-lane corridor: inner gap is y ∈ [-2.0, +2.0] (4 full units tall!)
     {
       id: 's2-ceil',
       kind: 'rect',
-      x: 64.5,
-      y: 3.55,
-      width: 13.5,
+      x: 74,
+      y: 3.8,
+      width: 16,
       height: 3.6,
       accentColor: 0x3bf5d0,
       style: 'circuit-rail',
@@ -155,198 +140,126 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
     {
       id: 's2-floor',
       kind: 'rect',
-      x: 64.5,
-      y: -3.55,
-      width: 13.5,
+      x: 74,
+      y: -3.8,
+      width: 16,
       height: 3.6,
       accentColor: 0x3bf5d0,
       style: 'circuit-rail',
     },
-    // Center core node: raise amplitude high to arch cleanly over or under
+    // Friendly compact center core: raise amplitude above ~1.7 to glide over or under easily
     {
       id: 's2-core',
       kind: 'circle',
-      x: 78.5,
+      x: 96,
       y: 0,
-      radius: 1.55,
+      radius: 1.15,
       accentColor: 0xffb020,
       style: 'circuit-node',
     },
-    // Quick frequency + amplitude duo before CP2
-    {
-      id: 's2-p1',
-      kind: 'rect',
-      x: 85.5,
-      y: -2.7,
-      width: 1.35,
-      height: 5.8,
-      accentColor: 0xff3b9a,
-      style: 'circuit-pillar',
-    },
-    {
-      id: 's2-p2',
-      kind: 'rect',
-      x: 90.5,
-      y: 2.7,
-      width: 1.35,
-      height: 5.8,
-      accentColor: 0xff5a5f,
-      style: 'circuit-pillar',
-    },
 
-    // ==================== SECTION 3: SQUARE PHASE-TELEPORT & MOVERS (X: 105..142) ====================
-    // Signature central rail: impossible to cross vertically with a continuous wave while navigating
-    // the top/bottom gates — designed for Square-wave phase-teleport!
+    // ==================== LESSON 3: WAVEFORMS & PHASE TELEPORT (X: 128..166) ====================
+    // Open playground from X=108..126 to experiment with H / J / K / L freely!
+    // Long horizontal cyan center rail: switch to SQUARE (L) to teleport right across it!
     {
       id: 's3-rail-1',
       kind: 'rect',
-      x: 114,
+      x: 139,
       y: 0,
-      width: 14.5,
-      height: 1.35,
+      width: 22,
+      height: 1.05,
       accentColor: 0x45f3ff,
       style: 'laser-bar',
       teleportHint: true,
     },
-    // Top gate early on the rail -> forces you into the bottom lane first
+    // Wide top gate early on the rail -> comfortably enter via the bottom lane
     {
       id: 's3-gate-top',
       kind: 'rect',
-      x: 109.5,
-      y: 3.1,
-      width: 1.4,
-      height: 4.8,
+      x: 132,
+      y: 3.4,
+      width: 1.35,
+      height: 4.2,
       accentColor: 0xff3b9a,
       style: 'circuit-pillar',
     },
-    // Bottom gate later on the rail -> forces you to teleport UP across the center rail!
+    // Wide bottom gate 14 units later -> plenty of time for Square wave to teleport to the top lane!
     {
       id: 's3-gate-bot',
       kind: 'rect',
-      x: 118.5,
-      y: -3.1,
-      width: 1.4,
-      height: 4.8,
+      x: 146,
+      y: -3.4,
+      width: 1.35,
+      height: 4.2,
       accentColor: 0xffb020,
       style: 'circuit-pillar',
     },
-
-    // Moving vertical circuit nodes (homage to FallingObstacle.cs)
-    {
-      id: 's3-mover-1',
-      kind: 'circle',
-      x: 127.5,
-      y: 2.4,
-      radius: 0.95,
-      velocityY: -2.1,
-      accentColor: 0xff5a5f,
-      style: 'circuit-node',
-    },
-    {
-      id: 's3-mover-2',
-      kind: 'circle',
-      x: 133,
-      y: -2.0,
-      radius: 0.95,
-      velocityY: 2.3,
-      accentColor: 0x3bf5d0,
-      style: 'circuit-node',
-    },
-
-    // Second shorter mid-lane phase rail
+    // Second relaxed center rail with no side gates — free practice for teleporting or arching
     {
       id: 's3-rail-2',
       kind: 'rect',
-      x: 140,
+      x: 162,
       y: 0,
-      width: 7.5,
-      height: 1.25,
+      width: 8,
+      height: 1.0,
       accentColor: 0x45f3ff,
       style: 'laser-bar',
       teleportHint: true,
     },
 
-    // ==================== SECTION 4: FINALE (X: 152..180) ====================
+    // ==================== LESSON 4: GENTLE FINALE (X: 180..206) ====================
     {
       id: 's4-p1',
       kind: 'rect',
-      x: 153,
-      y: 2.55,
-      width: 1.4,
-      height: 6.1,
+      x: 180,
+      y: 3.05,
+      width: 1.35,
+      height: 5.1,
       accentColor: 0xff3b9a,
       style: 'circuit-pillar',
     },
     {
       id: 's4-p2',
       kind: 'rect',
-      x: 158.5,
-      y: -2.55,
-      width: 1.4,
-      height: 6.1,
+      x: 191,
+      y: -3.05,
+      width: 1.35,
+      height: 5.1,
       accentColor: 0x3bf5d0,
       style: 'circuit-pillar',
     },
-    // Final centerpiece phase-teleport gauntlet
     {
-      id: 's4-rail-final',
-      kind: 'rect',
-      x: 168.5,
+      id: 's4-core-final',
+      kind: 'circle',
+      x: 202,
       y: 0,
-      width: 12.5,
-      height: 1.35,
-      accentColor: 0x45f3ff,
-      style: 'laser-bar',
-      teleportHint: true,
-    },
-    {
-      id: 's4-gate-bot',
-      kind: 'rect',
-      x: 164.8,
-      y: -3.15,
-      width: 1.35,
-      height: 4.7,
+      radius: 1.1,
       accentColor: 0xffb020,
-      style: 'circuit-pillar',
-    },
-    {
-      id: 's4-gate-top',
-      kind: 'rect',
-      x: 172.2,
-      y: 3.15,
-      width: 1.35,
-      height: 4.7,
-      accentColor: 0xff3b9a,
-      style: 'circuit-pillar',
+      style: 'circuit-node',
     },
   ],
   collectibles: [
     // Opening runway sightline
-    { id: 'c-01', x: 7.4, y: 2.2 },
-    { id: 'c-02', x: 11.1, y: -2.2 },
-    // Section 1 troughs & peaks
-    { id: 'c-03', x: 17, y: -2.3 },
-    { id: 'c-04', x: 23.5, y: 2.3 },
-    { id: 'c-05', x: 29.5, y: -2.4 },
-    { id: 'c-06', x: 34.8, y: 2.4 },
-    { id: 'c-07', x: 42.5, y: -2.4 },
-    // Section 2 corridor & core
-    { id: 'c-08', x: 61, y: 0.4 },
-    { id: 'c-09', x: 65, y: -0.4 },
-    { id: 'c-10', x: 69, y: 0.4 },
-    { id: 'c-11', x: 78.5, y: 2.85 },
-    { id: 'c-12', x: 85.5, y: 2.35 },
-    { id: 'c-13', x: 90.5, y: -2.35 },
-    // Section 3 phase-teleport sightline (bottom -> teleport -> top!)
-    { id: 'c-14', x: 109.5, y: -2.35 },
-    { id: 'c-15', x: 118.5, y: 2.35 },
-    { id: 'c-16', x: 130.2, y: 0 },
-    { id: 'c-17', x: 140, y: 2.2 },
-    // Section 4 finale
-    { id: 'c-18', x: 153, y: -2.4 },
-    { id: 'c-19', x: 158.5, y: 2.4 },
-    { id: 'c-20', x: 164.8, y: 2.35 },
-    { id: 'c-21', x: 172.2, y: -2.35 },
-    { id: 'c-22', x: 179.5, y: 0 },
+    { id: 'c-01', x: 8, y: 1.8 },
+    { id: 'c-02', x: 13, y: -1.8 },
+    // Lesson 1 safe pockets
+    { id: 'c-03', x: 20, y: -2.0 },
+    { id: 'c-04', x: 32, y: 2.0 },
+    { id: 'c-05', x: 44, y: -2.0 },
+    // Lesson 2 corridor & core arc
+    { id: 'c-06', x: 69, y: 0.4 },
+    { id: 'c-07', x: 74, y: -0.4 },
+    { id: 'c-08', x: 79, y: 0.4 },
+    { id: 'c-09', x: 96, y: 2.5 },
+    // Lesson 3 waveform sandbox & teleport guide
+    { id: 'c-10', x: 118, y: 2.0 },
+    { id: 'c-11', x: 132, y: -2.2 },
+    { id: 'c-12', x: 146, y: 2.2 },
+    { id: 'c-13', x: 162, y: 2.0 },
+    // Lesson 4 finale arc
+    { id: 'c-14', x: 180, y: -2.0 },
+    { id: 'c-15', x: 191, y: 2.0 },
+    { id: 'c-16', x: 202, y: 2.4 },
+    { id: 'c-17', x: 209, y: 0 },
   ],
 };

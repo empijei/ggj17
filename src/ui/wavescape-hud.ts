@@ -4,10 +4,10 @@ import type { HudSnapshot, WaveShape } from '../types.ts';
 import { ALL_WAVE_SHAPES } from '../types.ts';
 
 const SHAPE_LABELS: Record<WaveShape, { key: string; name: string }> = {
-  sine: { key: '1', name: 'SINE' },
-  triangle: { key: '2', name: 'TRI' },
-  saw: { key: '3', name: 'SAW' },
-  square: { key: '4', name: 'SQR' },
+  sine: { key: 'H', name: 'SINE' },
+  triangle: { key: 'J', name: 'TRI' },
+  saw: { key: 'K', name: 'SAW' },
+  square: { key: 'L', name: 'SQR' },
 };
 
 @customElement('wavescape-hud')

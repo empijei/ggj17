@@ -233,11 +233,12 @@ export class WavescapeMenu extends LitElement {
         <div class="level-box">
           <div class="level-header">
             <span class="level-name">01 // FREQUENCY</span>
-            <span class="level-badge">VERTICAL SLICE</span>
+            <span class="level-badge">TUTORIAL</span>
           </div>
           <div class="level-desc">
-            Weave through alternating circuit pillars, compress into narrow
-            amplitude corridors, and phase-teleport across central laser rails.
+            A calm introduction to sculpting the wave: weave through wide
+            circuit pillars, tune amplitude for corridors, and phase-teleport
+            across cyan rails with Square wave.
           </div>
         </div>
 
@@ -249,7 +250,7 @@ export class WavescapeMenu extends LitElement {
             <span class="kbd">W / S</span><span>Amplitude (↑ / ↓)</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">1 – 4</span><span>Sine / Tri / Saw / Square</span>
+            <span class="kbd">H J K L</span><span>Sine / Tri / Saw / Square</span>
           </div>
           <div class="ctrl-item">
             <span class="kbd">SPACE / R</span><span>Pause / Quick Restart</span>

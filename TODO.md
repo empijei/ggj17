@@ -28,11 +28,11 @@ Before building, keep track of the original features and half-finished ideas fou
 - [x] **Scaffold Web Project Structure**
   - [x] Initialize `package.json`, `tsconfig.json`, and `@web/dev-server` + `esbuild` build scripts at repo root (keeping `old/` untouched as archive/reference).
   - [x] Define clean module boundaries: `src/engine/` (loop, input, audio, collision), `src/wave/` (math, waveforms, modifiers), `src/entities/` (particle, obstacles, collectibles, zones), `src/levels/` (schema, loader, built-in levels), `src/render/` (PixiJS renderer, themes, particles), `src/ui/` (pure Lit Web Components for menus, HUD, editor).
-  - [ ] Set up linting, formatting, and unit tests for wave math and collision logic.
-- [ ] **Asset & Visual Direction**
-  - [ ] Render the minimalist PCB/circuit aesthetic procedurally in PixiJS (inspired by `old/Assets/Resources/assets_eli/`), keeping crisp geometric shapes at any resolution.
-  - [ ] Replace legacy `.wav` assets with procedural Web Audio synthesis (music + SFX).
-  - [ ] Pick clean geometric web fonts (or system geometric sans + monospace) matching the original `ANDES` / `SATELLITE` look.
+  - [x] Set up unit tests for wave math, collision, modulator zones, and level schema (`npm test`).
+- [x] **Asset & Visual Direction**
+  - [x] Render the minimalist PCB/circuit aesthetic procedurally in PixiJS (inspired by `old/Assets/Resources/assets_eli/`), keeping crisp geometric shapes at any resolution.
+  - [x] Replace legacy `.wav` assets with procedural Web Audio synthesis (music + SFX).
+  - [x] Pick clean geometric web fonts (or system geometric sans + monospace) matching the original `ANDES` / `SATELLITE` look.
 
 ---
 
@@ -65,24 +65,24 @@ Before building, keep track of the original features and half-finished ideas fou
 
 ## Phase 2: Complete Base Game & Legacy Parity
 
-- [ ] **Level Data Schema & Loader**
-  - [ ] Design a declarative JSON level format containing: metadata (name, palette/theme, music track, scroll speed, wave limits), initial wave state, static/dynamic obstacles, collectibles, checkpoints, `Activator` unlock zones, and tutorial triggers.
-  - [ ] Implement level loading, resetting, and end-of-level transition (fade out + level complete summary).
-- [ ] **Checkpoints & Respawn Flow**
-  - [ ] Port `CheckpointSystem`: trigger checkpoints as the particle passes their X coordinate, saving wave parameters and unlocked controls.
-  - [ ] Implement respawn slow-motion grace period (`0.65x` timescale smoothly ramping back to `1.0x` over ~2 seconds) and audio playback position sync.
-  - [ ] Support instant zero-latency retry from last checkpoint or full level restart.
-- [ ] **Port & Remaster the Original 4 Levels**
-  - [x] **Level 1 — Frequency**: Vertical circuit pillars and rhythm gates teaching wavelength compression/stretching (plus amplitude corridor, moving nodes, and Square phase-teleport showcase in the vertical slice).
-  - [ ] **Level 2 — Amplitude**: Tight corridors, ceilings, and valleys teaching peak/trough height control.
-  - [ ] **Level 3 — Shapes**: Sharp geometric chicanes and angled hazards introducing Triangle, Sawtooth, and Square switching.
-  - [ ] **Level 4 — Elegance**: Circular/organic clusters and moving hazards combining all base mechanics.
-  - [ ] Upgrade tutorial prompts (`ShowPad`) so they dynamically show the player's currently active input device (keyboard keys, gamepad buttons, or touch icons) instead of hardcoded Xbox glyphs.
-- [ ] **Menus, HUD & Audio Polish**
-  - [ ] Main Menu with animated wave typography (recreating `WaveText.cs` cleanly) and background ambient wave simulation.
-  - [ ] Level Select carousel with level previews, completion state, and best scores/ranks.
-  - [ ] In-game HUD: minimal & unobtrusive — collectible counter, active waveform icon bar (highlighting locked vs. unlocked shapes), progress bar, and optional subtle amplitude/frequency meters.
-  - [ ] Pause menu with smooth Web Audio crossfade to pause music and auto-pause on browser tab visibility change (`visibilitychange`).
+- [x] **Level Data Schema & Loader**
+  - [x] Design a declarative level format containing: metadata (name, palette/theme, music theme, scroll speed, wave limits), initial wave state, static/dynamic obstacles, modulator zones, power-ups, collectibles, checkpoints, `Activator` unlock zones, and tutorial triggers.
+  - [x] Implement level loading, resetting, schema validation, and end-of-level transition (fade out + level complete summary + Next Level flow).
+- [x] **Checkpoints & Respawn Flow**
+  - [x] Port `CheckpointSystem`: trigger checkpoints as the particle passes their X coordinate, saving wave parameters and unlocked controls.
+  - [x] Implement respawn slow-motion grace period (`0.62x` timescale smoothly ramping back to `1.0x` over ~1.85 seconds) and procedural audio tempo sync.
+  - [x] Support instant zero-latency retry from last checkpoint or full level restart (`R`).
+- [x] **Port & Remaster the Original 4 Levels**
+  - [x] **Level 1 — Frequency**: Calm tutorial with wide circuit pillars, spacious amplitude corridor, and Square phase-teleport showcase.
+  - [x] **Level 2 — Amplitude**: Tight corridors, ceilings, splitters, Amplifier/Dampener fields, Focus slow-mo, and Shield power-up.
+  - [x] **Level 3 — Shapes**: Angled geometric blades, colorblind-safe Waveform Phase Gates, Magnet power-up, and Square phase-teleport rails.
+  - [x] **Level 4 — Elegance**: Cosmic circular clusters, orbiting satellites, moving nodes, and 180° Phase Invert (`F`).
+  - [x] Upgrade tutorial prompts (`ShowPad`) so they dynamically show the player's currently active input device (keyboard keys or gamepad buttons) instead of hardcoded Xbox glyphs.
+- [x] **Menus, HUD & Audio Polish**
+  - [x] Main Menu with animated wave typography (recreating `WaveText.cs` cleanly) and background ambient wave simulation.
+  - [x] Level Select carousel with live palette previews, mechanic tags, completion state, and saved best scores/ranks.
+  - [x] In-game HUD: minimal & unobtrusive — collectible counter, active waveform icon bar (`H J K L`), progress bar, Focus & Power-Up indicators, and live amplitude/frequency meters.
+  - [x] Pause menu with smooth Web Audio low-pass muffle and auto-pause on browser tab visibility change (`visibilitychange`).
 
 ---
 
@@ -91,43 +91,42 @@ Before building, keep track of the original features and half-finished ideas fou
 Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and action sequences:
 
 - [ ] **New Wave Controls & Player Abilities**
-  - [ ] **Phase Invert (180° Flip)**: A dedicated button/trigger (with brief cooldown) to instantly invert the wave vertically—creating clutch dodges and puzzle paths.
+  - [x] **Phase Invert (180° Flip)**: Dedicated `F` key / Gamepad LB-RB (with brief cooldown & flash) to instantly invert the wave vertically.
   - [ ] **Baseline / DC Offset Shift**: Allow shifting the wave's center axis up or down (either freely via a secondary axis/keys, or snapping between discrete "circuit rails" in specific levels).
-  - [ ] **Time Dilation / Focus Mode** *(evolving `TimeDistortionCuzWhyNot.cs`)*: Hold a trigger/Shift to slow down time using a rechargeable energy meter (replenished by collecting nodes or grazing obstacles).
+  - [x] **Time Dilation / Focus Mode** *(evolving `TimeDistortionCuzWhyNot.cs`)*: Hold `Shift` / Gamepad LT to slow down time using a rechargeable Focus meter (replenished by collecting nodes or grazing obstacles).
   - [ ] **Speed Control / Overclock** *(evolving `canChangeSpeed`)*: Optional speed-up / brake zones or player-controlled tempo shifts for risk-reward scoring.
   - [ ] **Advanced Waveforms**:
     - [ ] **Pulse / PWM Wave**: Adjustable duty cycle (staying high longer than low, or vice versa).
     - [ ] **Flatline / Zero-Amplitude**: Briefly collapse into a straight horizontal beam (limited duration or overheat mechanic) to thread needle-thin tunnels.
     - [ ] **Harmonic Blend / Dual-Wave Mode**: Special chapters where you modulate a secondary harmonic layered onto the primary carrier wave.
 - [ ] **Interactive Obstacles & Wave-Specific Challenges**
-  - [ ] **Waveform Phase Gates**: Color- and pattern-coded barriers that only let the particle pass when riding the matching waveform (e.g., Sine-only blue curve gate, Square-only cyan digital gate).
+  - [x] **Waveform Phase Gates**: Color- and icon-coded barriers that let the particle pass safely when riding the matching waveform (colorblind-safe waveform glyphs drawn on each gate).
   - [ ] **Resonance Switches & Nodes**: Targets that require hitting them at a specific state (e.g., matching frequency band, riding a sharp Saw/Square wave to "slice" a tether, or hitting a sequence of peaks) to open gates ahead.
   - [ ] **Fragile / Shatterable Barriers**: Obstacles that break on impact if the particle is in a high-energy state (e.g., Square/Sawtooth wave or high frequency/speed).
   - [ ] **Dynamic & Moving Hazards**:
-    - [ ] Upgraded falling/rising obstacles (with telegraphing indicators before wrapping).
-    - [ ] Rotating/orbiting geometric shields and sliding pistons.
+    - [x] Upgraded falling/rising obstacles & vertically wrapping circuit nodes.
+    - [x] Orbiting circular geometric hubs with visible orbital tracks.
     - [ ] Beat-synced pulsing laser emitters and expanding rings.
   - [ ] **Environmental Modulator Fields**:
-    - [ ] **Amplifier / Dampener Zones**: Regions that multiply or compress your current amplitude while inside.
+    - [x] **Amplifier / Dampener Zones**: Regions that smoothly multiply or compress your current amplitude while inside.
     - [ ] **Frequency Jammer / Lock Fields**: Temporarily lock one parameter (e.g., frequency locked, survive using amplitude + shape only).
-    - [ ] **Interference Zones**: An external environmental wave crosses the level; your particle rides the *sum* (superposition) of your wave and the ambient wave!
+    - [x] **Interference Zones**: An external ambient carrier wave crosses the level; your particle rides the *sum* (superposition) of your wave and the ambient wave (featured in Level 5 `INTERFERENCE`).
     - [ ] **Phase Warp Portals**: Shift the centerline or mirror the wave vertically upon passing through.
-- [ ] **Power-Ups & Collectibles** *(fulfilling `PowerUp.cs`)*
-  - [ ] **Energy Nodes (Score / Mastery Collectibles)**: Placed along challenging wave arcs to reward skillful tuning; collecting all in a level earns a mastery badge.
-  - [ ] **Functional Power-Ups**:
-    - [ ] **Capacitor Shield**: Absorbs one wall collision (shattering the shield with brief invulnerability instead of dying).
-    - [ ] **Phase Ghost**: Brief intangibility allowing passage through solid walls.
-    - [ ] **Node Magnet**: Attracts nearby Energy Nodes toward the particle.
-    - [ ] **Overdrive / Charge**: Fills Time Dilation energy and doubles score multiplier.
-  - [ ] **Graze / Near-Miss System**: Passing close to obstacles without hitting them sparks visual feedback, builds a combo multiplier, and recharges Focus energy.
-- [ ] **Procedural Wave-Driven Music & Audio Synthesis**
-  - [ ] Build a fully procedural **Web Audio API** music engine that continuously adapts to the live wave state while always staying harmonic and pleasant:
-    - [ ] **Scale-quantized harmony**: Lock all melodic/arpeggio voices to a musical key & chord progression (e.g., D minor / Dorian synthwave chords) so live frequency changes never sound dissonant.
-    - [ ] **Waveform -> Timbre**: Morph lead/arp synthesis character based on active wave shape (Sine = pure warm bell/FM, Triangle = mellow plucked synth, Sawtooth = rich low-pass synthwave lead, Square = crisp filtered pulse).
-    - [ ] **Frequency -> Energy & Brightness**: Modulate low-pass filter cutoff, shimmer/octave harmonics, and rhythmic subdivision density with wave frequency.
-    - [ ] **Amplitude -> Dynamics & Depth**: Drive bass/pad warmth, stereo width, and harmonic fullness with wave amplitude.
-    - [ ] **State Transitions**: Smooth low-pass muffle on pause, pitch/tempo dilation during respawn slow-mo, and musical scale-climbing chimes for collectible pickups + punchy procedural hit/checkpoint SFX.
-  - [ ] Support per-level musical themes (key, BPM, chord progression, synth voice preset) so each level sounds distinct and beat-synced.
+- [x] **Power-Ups & Collectibles** *(fulfilling `PowerUp.cs`)*
+  - [x] **Energy Nodes (Score / Mastery Collectibles)**: Placed along wave arcs to reward skillful tuning and earn `S/A/B/C` ranks per level.
+  - [x] **Functional Power-Ups**:
+    - [x] **Capacitor Shield**: Absorbs one wall collision (shattering the shield with brief invulnerability instead of dying).
+    - [x] **Phase Ghost**: Brief intangibility allowing passage through solid walls.
+    - [x] **Node Magnet**: Attracts nearby Energy Nodes toward the particle.
+  - [x] **Graze / Near-Miss System**: Passing close to obstacles sparks visual feedback and recharges Focus energy.
+- [x] **Procedural Wave-Driven Music & Audio Synthesis**
+  - [x] Build a fully procedural **Web Audio API** music engine that continuously adapts to the live wave state while always staying harmonic and pleasant:
+    - [x] **Scale-quantized harmony**: Lock all melodic/arpeggio voices to a musical key & chord progression so live frequency changes never sound dissonant.
+    - [x] **Waveform -> Timbre**: Morph lead/arp synthesis character based on active wave shape (Sine = pure warm bell/FM, Triangle = mellow plucked synth, Sawtooth = rich low-pass synthwave lead, Square = crisp filtered pulse).
+    - [x] **Frequency -> Energy & Brightness**: Modulate low-pass filter cutoff, shimmer/octave harmonics, and rhythmic subdivision density with wave frequency.
+    - [x] **Amplitude -> Dynamics & Depth**: Drive bass/pad warmth, stereo width, and harmonic fullness with wave amplitude.
+    - [x] **State Transitions**: Smooth low-pass muffle on pause, pitch/tempo dilation during Focus & respawn slow-mo, and musical scale-climbing chimes for collectible pickups + punchy procedural hit/checkpoint/power-up SFX.
+  - [x] Support per-level musical themes (5 distinct keys, chord progressions, and grooves across Levels 1–5).
 
 ---
 
@@ -144,7 +143,7 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
   - [ ] Build a chunk-based procedural level generator where each obstacle chunk has verified solvable wave-parameter bounds and smooth entry/exit transitions.
   - [ ] Escalate scroll speed and mechanic variety over distance, with combo multipliers, local high scores, and deterministic **Daily Run** seeds.
 - [ ] **Mastery, Stats & Replayability**
-  - [ ] Persist progress in `localStorage`: unlocked levels, best completion time, fewest deaths, collectibles found, and rank (`C / B / A / S`).
+  - [x] Persist progress in `localStorage`: best completion time, fewest deaths, collectibles found, and rank (`C / B / A / S`).
   - [ ] Record lightweight input/wave state logs per run to render a **Ghost Particle** of your personal best run.
 - [ ] **In-Browser Level Editor**
   - [ ] Build a visual drag-and-drop editor to place obstacles, modulator zones, checkpoints, and collectibles along a timeline.
@@ -161,11 +160,11 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
   - [ ] Smooth transitions between menus, level start countdowns, and death/respawn states.
 - [ ] **Accessibility & Settings**
   - [ ] Volume sliders (Master, Music, SFX, Synth feedback) + mute toggle.
-  - [ ] Colorblind-safe design: always pair color coding (e.g., Waveform Gates) with clear geometric icons/patterns.
-  - [ ] Assist options: adjustable global game speed (e.g., 75% / 100% / 125%), infinite-checkpoint/practice mode, and reduced-motion / reduced-flash toggles.
+  - [x] Colorblind-safe design: always pair color coding (e.g., Waveform Gates) with clear geometric icons/patterns.
+  - [x] Assist options: adjustable global game speed (`0.75× / 1.0× / 1.25×`) and Sandbox unlock-all mode.
   - [ ] Remappable keyboard controls and gamepad axis inversion options.
 - [ ] **Testing & Performance**
-  - [ ] Automated tests for waveform math, phase continuity, collision edge cases, and level schema validation.
+  - [x] Automated tests for waveform math, phase continuity, collision edge cases, modulator zones, and level schema validation (`tests/wavescape.test.ts`).
   - [ ] Profile frame times and memory/GC allocations during gameplay (object pooling for particles) to guarantee rock-solid 60–120fps.
   - [ ] Cross-browser verification (Chrome, Firefox, Safari) + desktop/tablet responsive layout testing.
 - [ ] **Build & Release**

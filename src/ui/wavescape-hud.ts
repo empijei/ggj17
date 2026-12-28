@@ -23,7 +23,7 @@ export class WavescapeHud extends LitElement {
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 18px 22px;
+      padding: 16px 20px;
       z-index: 10;
     }
 
@@ -31,20 +31,27 @@ export class WavescapeHud extends LitElement {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
+    }
+
+    .left-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-start;
     }
 
     .pill {
       pointer-events: auto;
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       padding: 8px 14px;
       border-radius: 999px;
-      background: rgba(10, 13, 24, 0.64);
+      background: rgba(10, 13, 24, 0.66);
       border: 1px solid rgba(255, 255, 255, 0.16);
       backdrop-filter: blur(10px);
-      font-size: 13px;
+      font-size: 12.5px;
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: #f2f6ff;
@@ -53,6 +60,39 @@ export class WavescapeHud extends LitElement {
     .level-tag {
       font-weight: 700;
       color: #57f7ff;
+    }
+
+    .powerup-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pu-chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      backdrop-filter: blur(8px);
+    }
+
+    .pu-shield {
+      background: rgba(87, 247, 255, 0.22);
+      border: 1px solid rgba(87, 247, 255, 0.7);
+      color: #b8fbff;
+    }
+
+    .pu-magnet {
+      background: rgba(255, 209, 102, 0.22);
+      border: 1px solid rgba(255, 209, 102, 0.7);
+      color: #ffe7a8;
+    }
+
+    .pu-ghost {
+      background: rgba(217, 128, 255, 0.24);
+      border: 1px solid rgba(217, 128, 255, 0.75);
+      color: #f0ccff;
     }
 
     .progress-wrap {
@@ -83,7 +123,20 @@ export class WavescapeHud extends LitElement {
       justify-content: space-between;
       font-size: 11px;
       letter-spacing: 0.1em;
-      color: rgba(242, 246, 255, 0.78);
+      color: rgba(242, 246, 255, 0.8);
+    }
+
+    .zone-chip {
+      align-self: center;
+      margin-top: 2px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: rgba(217, 128, 255, 0.2);
+      border: 1px solid rgba(217, 128, 255, 0.65);
+      color: #f2d4ff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
     }
 
     .right-group {
@@ -151,7 +204,7 @@ export class WavescapeHud extends LitElement {
     .checkpoint-banner {
       padding: 7px 18px;
       border-radius: 999px;
-      background: rgba(16, 48, 52, 0.78);
+      background: rgba(16, 48, 52, 0.8);
       border: 1px solid rgba(59, 245, 208, 0.65);
       color: #9bfce7;
       font-size: 12px;
@@ -163,10 +216,10 @@ export class WavescapeHud extends LitElement {
     }
 
     .tutorial-toast {
-      max-width: 560px;
+      max-width: 580px;
       padding: 12px 20px;
       border-radius: 14px;
-      background: rgba(9, 12, 22, 0.8);
+      background: rgba(9, 12, 22, 0.82);
       border: 1px solid rgba(87, 247, 255, 0.45);
       box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
       backdrop-filter: blur(12px);
@@ -175,7 +228,7 @@ export class WavescapeHud extends LitElement {
     }
 
     .tutorial-title {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       letter-spacing: 0.16em;
       color: #57f7ff;
@@ -183,7 +236,7 @@ export class WavescapeHud extends LitElement {
     }
 
     .tutorial-hint {
-      font-size: 14px;
+      font-size: 13.5px;
       color: #f4f7fb;
       line-height: 1.4;
     }
@@ -192,28 +245,33 @@ export class WavescapeHud extends LitElement {
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
       flex-wrap: wrap;
     }
 
     .meters {
       display: flex;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
     .meter-card {
       padding: 8px 12px;
       border-radius: 12px;
-      background: rgba(10, 13, 24, 0.62);
+      background: rgba(10, 13, 24, 0.64);
       border: 1px solid rgba(255, 255, 255, 0.14);
       backdrop-filter: blur(10px);
-      min-width: 118px;
-      opacity: 1;
-      transition: opacity 200ms ease;
+      min-width: 112px;
+      transition: opacity 200ms ease, border-color 140ms ease;
     }
 
     .meter-card.locked {
       opacity: 0.42;
+    }
+
+    .meter-card.focus-on {
+      border-color: #57f7ff;
+      box-shadow: 0 0 14px rgba(87, 247, 255, 0.3);
     }
 
     .meter-head {
@@ -221,7 +279,7 @@ export class WavescapeHud extends LitElement {
       justify-content: space-between;
       font-size: 10px;
       letter-spacing: 0.12em;
-      color: rgba(242, 246, 255, 0.72);
+      color: rgba(242, 246, 255, 0.74);
       margin-bottom: 5px;
     }
 
@@ -238,10 +296,20 @@ export class WavescapeHud extends LitElement {
       background: linear-gradient(90deg, #ff3b9a, #57f7ff);
     }
 
+    .meter-fill.focus {
+      background: linear-gradient(90deg, #3bf5d0, #57f7ff);
+    }
+
+    .right-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     .shapes-bar {
       pointer-events: auto;
       display: flex;
-      gap: 8px;
+      gap: 7px;
       padding: 6px;
       border-radius: 14px;
       background: rgba(10, 13, 24, 0.64);
@@ -253,8 +321,8 @@ export class WavescapeHud extends LitElement {
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 7px;
-      padding: 7px 11px;
+      gap: 6px;
+      padding: 7px 10px;
       border-radius: 9px;
       border: 1px solid transparent;
       background: rgba(255, 255, 255, 0.05);
@@ -270,8 +338,8 @@ export class WavescapeHud extends LitElement {
     }
 
     .shape-btn svg {
-      width: 22px;
-      height: 14px;
+      width: 20px;
+      height: 13px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
@@ -284,6 +352,12 @@ export class WavescapeHud extends LitElement {
       border-color: #57f7ff;
       color: #ffffff;
       box-shadow: 0 0 14px rgba(87, 247, 255, 0.28);
+    }
+
+    .shape-btn.invert-ready {
+      background: rgba(217, 128, 255, 0.2);
+      border-color: rgba(217, 128, 255, 0.7);
+      color: #f3d4ff;
     }
 
     .shape-btn.locked {
@@ -302,7 +376,7 @@ export class WavescapeHud extends LitElement {
       border-radius: 4px;
       background: rgba(255, 255, 255, 0.12);
       font-size: 10px;
-      color: rgba(255, 255, 255, 0.8);
+      color: rgba(255, 255, 255, 0.82);
     }
 
     @keyframes fadeSlide {
@@ -359,13 +433,33 @@ export class WavescapeHud extends LitElement {
         Math.max(0.001, s.limits.maxAmplitude - s.limits.minAmplitude)) *
         100,
     );
+    const focusPct = Math.round(s.focusEnergy * 100);
     const recentlyPickedUp = performance.now() - s.lastPickupAt < 260;
+    const numStr = String(s.levelIndex).padStart(2, '0');
 
     return html`
       <div class="top-bar">
-        <div class="pill">
-          <span class="level-tag">01</span>
-          <span>${s.levelName}</span>
+        <div class="left-stack">
+          <div class="pill">
+            <span class="level-tag">${numStr}</span>
+            <span>${s.levelName}</span>
+          </div>
+
+          <div class="powerup-row">
+            ${s.activePowerUps.shield
+              ? html`<span class="pu-chip pu-shield">SHIELD READY</span>`
+              : null}
+            ${s.activePowerUps.magnetRemaining > 0
+              ? html`<span class="pu-chip pu-magnet"
+                  >MAGNET ${s.activePowerUps.magnetRemaining.toFixed(1)}s</span
+                >`
+              : null}
+            ${s.activePowerUps.ghostRemaining > 0
+              ? html`<span class="pu-chip pu-ghost"
+                  >GHOST ${s.activePowerUps.ghostRemaining.toFixed(1)}s</span
+                >`
+              : null}
+          </div>
         </div>
 
         <div class="progress-wrap">
@@ -377,8 +471,17 @@ export class WavescapeHud extends LitElement {
           </div>
           <div class="progress-meta">
             <span>${Math.round(s.progress * 100)}%</span>
-            <span>${s.slowMoActive ? 'RESPAWN SYNC' : `${s.elapsedSeconds.toFixed(1)}s`}</span>
+            <span>
+              ${s.focusActive
+                ? 'FOCUS SLOW-MO'
+                : s.slowMoActive
+                  ? 'RESPAWN SYNC'
+                  : `${s.elapsedSeconds.toFixed(1)}s`}
+            </span>
           </div>
+          ${s.activeZoneLabel
+            ? html`<div class="zone-chip">${s.activeZoneLabel}</div>`
+            : null}
         </div>
 
         <div class="right-group">
@@ -438,31 +541,69 @@ export class WavescapeHud extends LitElement {
           <div class="meter-card ${s.permissions.amplitude ? '' : 'locked'}">
             <div class="meter-head">
               <span>AMP (W/S)</span>
-              <span>${s.permissions.amplitude ? s.wave.amplitude.toFixed(2) : 'LOCKED'}</span>
+              <span>
+                ${s.permissions.amplitude
+                  ? s.wave.amplitude.toFixed(2)
+                  : 'LOCKED'}
+              </span>
             </div>
             <div class="meter-bar">
               <div class="meter-fill" style="width: ${ampPct}%"></div>
             </div>
           </div>
+
+          ${s.permissions.focus
+            ? html`
+                <div class="meter-card ${s.focusActive ? 'focus-on' : ''}">
+                  <div class="meter-head">
+                    <span>FOCUS (SHIFT)</span>
+                    <span>${focusPct}%</span>
+                  </div>
+                  <div class="meter-bar">
+                    <div
+                      class="meter-fill focus"
+                      style="width: ${focusPct}%"
+                    ></div>
+                  </div>
+                </div>
+              `
+            : null}
         </div>
 
-        <div class="shapes-bar">
-          ${ALL_WAVE_SHAPES.map((shape) => {
-            const unlocked = s.permissions.shapes.includes(shape);
-            const active = s.wave.shape === shape;
-            const meta = SHAPE_LABELS[shape];
-            return html`
-              <button
-                class="shape-btn ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}"
-                ?disabled=${!unlocked}
-                @click=${() => this.onSelectShape(shape, unlocked)}
-              >
-                <span class="kbd">${meta.key}</span>
-                ${this.renderShapeIcon(shape)}
-                <span>${meta.name}</span>
-              </button>
-            `;
-          })}
+        <div class="right-controls">
+          ${s.permissions.phaseInvert
+            ? html`
+                <div class="shapes-bar">
+                  <button
+                    class="shape-btn ${s.phaseInvertCooldown <= 0 ? 'invert-ready' : 'locked'}"
+                    ?disabled=${s.phaseInvertCooldown > 0}
+                    @click=${() => this.emitAction('phase-invert')}
+                  >
+                    <span class="kbd">F</span>
+                    <span>180° INVERT</span>
+                  </button>
+                </div>
+              `
+            : null}
+
+          <div class="shapes-bar">
+            ${ALL_WAVE_SHAPES.map((shape) => {
+              const unlocked = s.permissions.shapes.includes(shape);
+              const active = s.wave.shape === shape;
+              const meta = SHAPE_LABELS[shape];
+              return html`
+                <button
+                  class="shape-btn ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}"
+                  ?disabled=${!unlocked}
+                  @click=${() => this.onSelectShape(shape, unlocked)}
+                >
+                  <span class="kbd">${meta.key}</span>
+                  ${this.renderShapeIcon(shape)}
+                  <span>${meta.name}</span>
+                </button>
+              `;
+            })}
+          </div>
         </div>
       </div>
     `;

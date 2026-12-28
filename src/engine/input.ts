@@ -7,6 +7,10 @@ export interface InputFrame {
   frequencyAxis: number;
   /** Requested waveform shape this frame, if any */
   requestedShape: WaveShape | null;
+  /** Edge-triggered 180° phase invert request (F / Gamepad LB or RB) */
+  phaseInvertPressed: boolean;
+  /** Continuous Focus slow-motion hold (Shift / Gamepad LT) */
+  focusHeld: boolean;
   /** Edge-triggered pause request */
   pausePressed: boolean;
   /** Edge-triggered quick restart request */
@@ -29,14 +33,15 @@ const KEY_TO_SHAPE: Record<string, WaveShape> = {
 export class InputManager {
   private keys = new Set<string>();
   private queuedShape: WaveShape | null = null;
+  private phaseInvertQueued = false;
   private pauseQueued = false;
   private restartQueued = false;
   private prevGamepadPause = false;
   private prevGamepadRestart = false;
+  private prevGamepadInvert = false;
   private prevGamepadButtons = [false, false, false, false];
   private activeDevice: 'keyboard' | 'gamepad' | 'pointer' = 'keyboard';
 
-  // Virtual touch/pointer axes (optional pointer drag or UI buttons)
   private pointerAmpAxis = 0;
   private pointerFreqAxis = 0;
 
@@ -59,6 +64,9 @@ export class InputManager {
       }
       if (e.code === 'KeyR') {
         this.restartQueued = true;
+      }
+      if (e.code === 'KeyF') {
+        this.phaseInvertQueued = true;
       }
       const shape = KEY_TO_SHAPE[e.code];
       if (shape) {
@@ -96,6 +104,11 @@ export class InputManager {
     this.queuedShape = shape;
   }
 
+  requestPhaseInvertFromUI(): void {
+    this.activeDevice = 'pointer';
+    this.phaseInvertQueued = true;
+  }
+
   setPointerAxes(amplitudeAxis: number, frequencyAxis: number): void {
     if (amplitudeAxis !== 0 || frequencyAxis !== 0) {
       this.activeDevice = 'pointer';
@@ -113,8 +126,14 @@ export class InputManager {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) freq += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) freq -= 1;
 
+    let focusHeld =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+
     let shape = this.queuedShape;
     this.queuedShape = null;
+
+    let phaseInvertPressed = this.phaseInvertQueued;
+    this.phaseInvertQueued = false;
 
     let pausePressed = this.pauseQueued;
     this.pauseQueued = false;
@@ -122,13 +141,12 @@ export class InputManager {
     let restartPressed = this.restartQueued;
     this.restartQueued = false;
 
-    // Poll standard Gamepad API
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = pads.find((p) => p && p.connected);
     if (pad) {
       const deadzone = 0.22;
       const lx = pad.axes[0] ?? 0;
-      const ly = -(pad.axes[1] ?? 0); // Up is negative on standard gamepads
+      const ly = -(pad.axes[1] ?? 0);
 
       if (Math.abs(ly) > deadzone) {
         amp = Math.sign(ly) * ((Math.abs(ly) - deadzone) / (1 - deadzone));
@@ -139,7 +157,6 @@ export class InputManager {
         this.activeDevice = 'gamepad';
       }
 
-      // Face buttons: A(0)=sine, B(1)=triangle, X(2)=saw, Y(3)=square
       const padShapes: WaveShape[] = ['sine', 'triangle', 'saw', 'square'];
       for (let i = 0; i < 4; i++) {
         const down = Boolean(pad.buttons[i]?.pressed);
@@ -148,6 +165,22 @@ export class InputManager {
           this.activeDevice = 'gamepad';
         }
         this.prevGamepadButtons[i] = down;
+      }
+
+      // Bumpers (LB=4, RB=5) trigger 180° Phase Invert
+      const invertDown = Boolean(
+        pad.buttons[4]?.pressed || pad.buttons[5]?.pressed,
+      );
+      if (invertDown && !this.prevGamepadInvert) {
+        phaseInvertPressed = true;
+        this.activeDevice = 'gamepad';
+      }
+      this.prevGamepadInvert = invertDown;
+
+      // Left trigger (LT=6) holds Focus slow-mo
+      if ((pad.buttons[6]?.value ?? 0) > 0.35 || pad.buttons[6]?.pressed) {
+        focusHeld = true;
+        this.activeDevice = 'gamepad';
       }
 
       const startDown = Boolean(pad.buttons[9]?.pressed);
@@ -172,6 +205,8 @@ export class InputManager {
       amplitudeAxis: amp,
       frequencyAxis: freq,
       requestedShape: shape,
+      phaseInvertPressed,
+      focusHeld,
       pausePressed,
       restartPressed,
       activeDevice: this.activeDevice,

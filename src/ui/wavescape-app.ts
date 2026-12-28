@@ -1,8 +1,9 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, query, state } from 'lit/decorators.js';
-import type { HudSnapshot, WaveShape } from '../types.ts';
-import { LEVEL_1_FREQUENCY } from '../levels/level1Frequency.ts';
+import type { HudSnapshot, LevelRecord, WaveShape } from '../types.ts';
+import { LEVELS } from '../levels/index.ts';
 import { GameEngine } from '../engine/gameEngine.ts';
+import { loadProgress, saveLevelCompletion } from '../engine/storage.ts';
 import { PixiWaveRenderer } from '../render/pixiRenderer.ts';
 import './wavescape-hud.ts';
 import './wavescape-menu.ts';
@@ -16,10 +17,19 @@ export class WavescapeApp extends LitElement {
   @state()
   private hud: HudSnapshot | null = null;
 
-  private engine = new GameEngine(LEVEL_1_FREQUENCY);
+  @state()
+  private selectedLevelIndex = 0;
+
+  @state()
+  private assistSpeed = 1.0;
+
+  @state()
+  private records: Record<string, LevelRecord> = loadProgress();
+
+  private unlockAllLast = false;
+  private engine = new GameEngine(LEVELS[0], LEVELS.length > 1);
   private renderer = new PixiWaveRenderer();
 
-  // Optional pointer/touch drag pad for modulating amplitude & frequency directly on canvas
   private pointerActive = false;
   private pointerOriginX = 0;
   private pointerOriginY = 0;
@@ -48,6 +58,15 @@ export class WavescapeApp extends LitElement {
       (snapshot) => {
         this.hud = snapshot;
       },
+      (result) => {
+        this.records = saveLevelCompletion(
+          result.levelId,
+          result.elapsedSeconds,
+          result.deaths,
+          result.collected,
+          result.totalCollectibles,
+        );
+      },
     );
     this.engine.startLoop();
   }
@@ -56,6 +75,46 @@ export class WavescapeApp extends LitElement {
     super.disconnectedCallback();
     this.engine.stopLoop();
     this.renderer.destroy();
+  }
+
+  private onSelectLevel(index: number): void {
+    this.selectedLevelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+    const lvl = LEVELS[this.selectedLevelIndex];
+    this.engine.setLevelPreview(
+      lvl,
+      this.selectedLevelIndex < LEVELS.length - 1,
+    );
+  }
+
+  private onChangeSpeed(speed: number): void {
+    this.assistSpeed = speed;
+    this.engine.setAssistSpeed(speed);
+  }
+
+  private onStartLevel(unlockAll: boolean): void {
+    this.unlockAllLast = unlockAll;
+    const lvl = LEVELS[this.selectedLevelIndex];
+    this.engine.startLevel(
+      lvl,
+      this.selectedLevelIndex < LEVELS.length - 1,
+      unlockAll,
+      this.assistSpeed,
+    );
+  }
+
+  private onNextLevel(): void {
+    if (this.selectedLevelIndex < LEVELS.length - 1) {
+      this.selectedLevelIndex += 1;
+      const lvl = LEVELS[this.selectedLevelIndex];
+      this.engine.startLevel(
+        lvl,
+        this.selectedLevelIndex < LEVELS.length - 1,
+        this.unlockAllLast,
+        this.assistSpeed,
+      );
+    } else {
+      this.engine.returnToMenu();
+    }
   }
 
   private onPointerDown(e: PointerEvent): void {
@@ -97,6 +156,7 @@ export class WavescapeApp extends LitElement {
         .snapshot=${this.hud}
         @select-shape=${(e: CustomEvent<WaveShape>) =>
           this.engine.selectShapeFromUI(e.detail)}
+        @phase-invert=${() => this.engine.triggerPhaseInvertFromUI()}
         @toggle-pause=${() =>
           this.engine.setPaused(this.hud?.screen !== 'paused')}
         @toggle-mute=${() => this.engine.toggleMute()}
@@ -105,8 +165,16 @@ export class WavescapeApp extends LitElement {
       ${screen === 'menu'
         ? html`
             <wavescape-menu
+              .levels=${LEVELS}
+              .selectedIndex=${this.selectedLevelIndex}
+              .records=${this.records}
+              .assistSpeed=${this.assistSpeed}
+              @select-level=${(e: CustomEvent<number>) =>
+                this.onSelectLevel(e.detail)}
+              @change-speed=${(e: CustomEvent<number>) =>
+                this.onChangeSpeed(e.detail)}
               @start-level=${(e: CustomEvent<{ unlockAll: boolean }>) =>
-                this.engine.startLevel(e.detail.unlockAll)}
+                this.onStartLevel(e.detail.unlockAll)}
             ></wavescape-menu>
           `
         : null}
@@ -116,6 +184,9 @@ export class WavescapeApp extends LitElement {
               .snapshot=${this.hud}
               @resume=${() => this.engine.setPaused(false)}
               @restart=${() => this.engine.restartFromStart()}
+              @next-level=${() => this.onNextLevel()}
+              @change-speed=${(e: CustomEvent<number>) =>
+                this.onChangeSpeed(e.detail)}
               @menu=${() => this.engine.returnToMenu()}
             ></wavescape-overlay>
           `

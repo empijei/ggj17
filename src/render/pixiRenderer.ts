@@ -1,10 +1,19 @@
 import { Application, Graphics, Sprite, Texture } from 'pixi.js';
-import type { GradientStop, WaveShape } from '../types.ts';
+import type {
+  GradientStop,
+  ModulatorZoneDef,
+  PowerUpDef,
+  WaveShape,
+} from '../types.ts';
 import type { LiveObstacle, RenderState } from '../engine/gameEngine.ts';
-import { clamp, evaluateWaveAt } from '../wave/waveMath.ts';
+import {
+  clamp,
+  evaluateCarrierWaveAt,
+  evaluateEffectiveWaveAt,
+} from '../wave/waveMath.ts';
 
 const WORLD_HEIGHT = 10.0; // Y in [-5, +5]
-const PARTICLE_SCREEN_X_RATIO = 0.22; // Particle rides 22% from left for generous look-ahead
+const PARTICLE_SCREEN_X_RATIO = 0.22;
 
 function lerpChannel(a: number, b: number, t: number): number {
   return Math.round(a + (b - a) * t);
@@ -57,6 +66,13 @@ const SHAPE_TINT: Record<WaveShape, number> = {
   triangle: 0x8df8ff,
   saw: 0xffd166,
   square: 0x57f7ff,
+};
+
+const GATE_COLOR: Record<WaveShape, number> = {
+  sine: 0x58a6ff,
+  triangle: 0x3bf5d0,
+  saw: 0xffb020,
+  square: 0xd980ff,
 };
 
 export class PixiWaveRenderer {
@@ -126,10 +142,10 @@ export class PixiWaveRenderer {
     const h = this.app.screen.height;
     if (w <= 0 || h <= 0) return;
 
-    const ppu = h / WORLD_HEIGHT; // pixels per world unit
+    const ppu = h / WORLD_HEIGHT;
     const progress = clamp(state.wave.offset / state.level.length, 0, 1);
 
-    // 1. Dynamic vibrant gradient background (inspired by Frequency.png)
+    // 1. Dynamic vibrant gradient background
     const grad = sampleGradient(state.level.backgroundStops, progress);
     if (grad.top !== this.lastTopColor || grad.bottom !== this.lastBottomColor) {
       const g = this.bgCtx.createLinearGradient(0, 0, 0, 128);
@@ -144,11 +160,14 @@ export class PixiWaveRenderer {
     this.bgSprite.width = w;
     this.bgSprite.height = h;
 
-    // Camera mapping with subtle hit shake
     const shakeX =
-      state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 18 : 0;
+      state.screenShake > 0
+        ? (Math.random() - 0.5) * state.screenShake * 18
+        : 0;
     const shakeY =
-      state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 18 : 0;
+      state.screenShake > 0
+        ? (Math.random() - 0.5) * state.screenShake * 18
+        : 0;
     const particleScreenX = w * PARTICLE_SCREEN_X_RATIO + shakeX;
     const centerY = h * 0.5 + shakeY;
 
@@ -156,9 +175,9 @@ export class PixiWaveRenderer {
       particleScreenX + (wx - state.wave.offset) * ppu;
     const toScreenY = (wy: number) => centerY - wy * ppu;
 
-    const visibleLeftX = state.wave.offset - (particleScreenX / ppu) - 3;
+    const visibleLeftX = state.wave.offset - particleScreenX / ppu - 4;
     const visibleRightX =
-      state.wave.offset + ((w - particleScreenX) / ppu) + 3;
+      state.wave.offset + (w - particleScreenX) / ppu + 4;
 
     // 2. Parallax PCB background traces & centerline guide
     this.drawParallaxCircuitBg(
@@ -170,13 +189,25 @@ export class PixiWaveRenderer {
       state.time,
     );
 
-    // 3. World elements: checkpoints, finish portal, obstacles, collectibles
+    // 3. World elements: modulator zones, checkpoints, finish portal, obstacles, powerups, collectibles
     this.worldGfx.clear();
     if (state.screen !== 'menu') {
+      if (state.level.zones) {
+        this.drawModulatorZones(
+          state.level.zones,
+          toScreenX,
+          toScreenY,
+          h,
+          visibleLeftX,
+          visibleRightX,
+          state.time,
+        );
+      }
       this.drawCheckpoints(state, toScreenX, h, visibleLeftX, visibleRightX);
       this.drawFinishPortal(state, toScreenX, centerY, h, ppu, visibleRightX);
       this.drawObstacles(
         state.obstacles,
+        state.wave.shape,
         toScreenX,
         toScreenY,
         ppu,
@@ -184,6 +215,18 @@ export class PixiWaveRenderer {
         visibleRightX,
         state.time,
       );
+      if (state.level.powerups) {
+        this.drawPowerUps(
+          state.level.powerups,
+          state.collectedPowerUpIds,
+          toScreenX,
+          toScreenY,
+          ppu,
+          visibleLeftX,
+          visibleRightX,
+          state.time,
+        );
+      }
       this.drawCollectibles(
         state,
         toScreenX,
@@ -194,16 +237,10 @@ export class PixiWaveRenderer {
       );
     }
 
-    // 4. The glowing Wave curve + vertical teleport guide markers
-    this.drawWaveCurve(
-      state,
-      w,
-      ppu,
-      particleScreenX,
-      toScreenY,
-    );
+    // 4. Glowing Wave curve + vertical teleport guide markers
+    this.drawWaveCurve(state, w, ppu, particleScreenX, toScreenY);
 
-    // 5. Particle, motion trail, phase-teleport flashes, explosion bursts
+    // 5. Particle, motion trail, phase-teleport flashes, bursts, focus tint
     this.drawForegroundEffects(state, toScreenX, toScreenY, ppu, w, h);
   }
 
@@ -218,12 +255,10 @@ export class PixiWaveRenderer {
     const g = this.decorGfx;
     g.clear();
 
-    // Subtle centerline reference axis
     g.moveTo(0, centerY)
       .lineTo(w, centerY)
       .stroke({ width: 1, color: 0xffffff, alpha: 0.08 });
 
-    // Parallax PCB meander coils & vertical loop traces (inspired by sfondo schermata play & Frequency.png)
     const tileWorld = 16;
     const parallaxOffset = offset * 0.42;
     const firstTile = Math.floor(parallaxOffset / tileWorld) - 1;
@@ -234,7 +269,6 @@ export class PixiWaveRenderer {
       const baseX = (idx * tileWorld - parallaxOffset) * ppu;
       const isAlt = ((idx % 2) + 2) % 2 === 0;
 
-      // Subtle vertical circuit coil
       const coilX = baseX + tileWorld * ppu * 0.25;
       const coilTop = isAlt ? h * 0.06 : h * 0.62;
       const coilW = ppu * 0.95;
@@ -249,23 +283,82 @@ export class PixiWaveRenderer {
           .lineTo(coilX, yB)
           .lineTo(coilX, yB + stepH * 0.5);
       }
-      g.stroke({ width: 2.5, color: 0xffffff, alpha: 0.075, cap: 'round', join: 'round' });
+      g.stroke({
+        width: 2.5,
+        color: 0xffffff,
+        alpha: 0.075,
+        cap: 'round',
+        join: 'round',
+      });
 
-      // Decorative vertical via dots
       const dotX = baseX + tileWorld * ppu * 0.68;
       const dotStartY = isAlt ? h * 0.18 : h * 0.52;
       for (let d = 0; d < 4; d++) {
         const pulse = 0.07 + 0.03 * Math.sin(time * 2 + idx + d);
-        g.circle(dotX, dotStartY + d * ppu * 0.42, ppu * 0.1)
-          .fill({ color: 0xffffff, alpha: pulse });
+        g.circle(dotX, dotStartY + d * ppu * 0.42, ppu * 0.1).fill({
+          color: 0xffffff,
+          alpha: pulse,
+        });
       }
 
-      // Tall subtle hairpin trace
       const traceX = baseX + tileWorld * ppu * 0.86;
       const traceH = h * 0.34;
       const traceY = isAlt ? -10 : h - traceH + 10;
-      g.roundRect(traceX, traceY, ppu * 0.45, traceH, ppu * 0.22)
-        .stroke({ width: 2, color: 0xffffff, alpha: 0.065 });
+      g.roundRect(traceX, traceY, ppu * 0.45, traceH, ppu * 0.22).stroke({
+        width: 2,
+        color: 0xffffff,
+        alpha: 0.065,
+      });
+    }
+  }
+
+  private drawModulatorZones(
+    zones: readonly ModulatorZoneDef[],
+    toScreenX: (wx: number) => number,
+    toScreenY: (wy: number) => number,
+    h: number,
+    leftX: number,
+    rightX: number,
+    time: number,
+  ): void {
+    const g = this.worldGfx;
+    for (const z of zones) {
+      if (z.xEnd < leftX || z.xStart > rightX) continue;
+      const sx0 = toScreenX(z.xStart);
+      const sx1 = toScreenX(z.xEnd);
+      const zw = sx1 - sx0;
+
+      const color =
+        z.kind === 'amplifier'
+          ? 0xff5a5f
+          : z.kind === 'dampener'
+            ? 0x58a6ff
+            : 0xd980ff;
+
+      // Subtle translucent vertical field band
+      g.rect(sx0, 0, zw, h).fill({ color, alpha: 0.11 });
+      g.moveTo(sx0, 0)
+        .lineTo(sx0, h)
+        .stroke({ width: 2, color, alpha: 0.42 });
+      g.moveTo(sx1, 0)
+        .lineTo(sx1, h)
+        .stroke({ width: 2, color, alpha: 0.42 });
+
+      // Draw translucent ambient carrier wave inside Interference Zones!
+      if (z.kind === 'interference') {
+        const startX = Math.max(z.xStart, leftX);
+        const endX = Math.min(z.xEnd, rightX);
+        const steps = 60;
+        for (let i = 0; i <= steps; i++) {
+          const wx = startX + ((endX - startX) * i) / steps;
+          const cy = evaluateCarrierWaveAt(z, wx, time);
+          const px = toScreenX(wx);
+          const py = toScreenY(cy);
+          if (i === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.stroke({ width: 2.2, color: 0xe6a8ff, alpha: 0.48 });
+      }
     }
   }
 
@@ -284,7 +377,6 @@ export class PixiWaveRenderer {
       const color = reached ? 0x3bf5d0 : 0xffffff;
       const alpha = reached ? 0.55 : 0.22;
 
-      // Vertical dashed checkpoint beam
       const dash = 12;
       for (let y = 16; y < h - 16; y += dash * 2) {
         g.moveTo(sx, y)
@@ -292,7 +384,6 @@ export class PixiWaveRenderer {
           .stroke({ width: reached ? 2.5 : 1.5, color, alpha });
       }
 
-      // Top & bottom diamond beacons
       g.circle(sx, 22, 5).fill({ color, alpha: alpha + 0.3 });
       g.circle(sx, h - 22, 5).fill({ color, alpha: alpha + 0.3 });
     }
@@ -312,7 +403,6 @@ export class PixiWaveRenderer {
     const g = this.worldGfx;
     const pulse = 0.85 + 0.15 * Math.sin(state.time * 4.5);
 
-    // Radiant exit column
     g.rect(sx - ppu * 0.6, 0, ppu * 1.2, h).fill({
       color: 0xffffff,
       alpha: 0.14 * pulse,
@@ -328,8 +418,76 @@ export class PixiWaveRenderer {
     });
   }
 
+  private drawWaveformGlyph(
+    g: Graphics,
+    shape: WaveShape,
+    cx: number,
+    cy: number,
+    size: number,
+    color: number,
+    alpha: number,
+  ): void {
+    const hw = size * 0.55;
+    const hh = size * 0.36;
+    if (shape === 'sine') {
+      const segs = 12;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const x = cx - hw + t * hw * 2;
+        const y = cy - Math.sin(t * Math.PI * 2) * hh;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+    } else if (shape === 'triangle') {
+      g.moveTo(cx - hw, cy)
+        .lineTo(cx - hw * 0.45, cy - hh)
+        .lineTo(cx + hw * 0.45, cy + hh)
+        .lineTo(cx + hw, cy);
+    } else if (shape === 'saw') {
+      g.moveTo(cx - hw, cy + hh)
+        .lineTo(cx, cy - hh)
+        .lineTo(cx, cy + hh)
+        .lineTo(cx + hw, cy - hh);
+    } else {
+      g.moveTo(cx - hw, cy + hh)
+        .lineTo(cx - hw, cy - hh)
+        .lineTo(cx, cy - hh)
+        .lineTo(cx, cy + hh)
+        .lineTo(cx + hw, cy + hh)
+        .lineTo(cx + hw, cy - hh);
+    }
+    g.stroke({ width: 2.2, color, alpha, cap: 'round', join: 'round' });
+  }
+
+  private computeOrientedBoxPoints(
+    cx: number,
+    cy: number,
+    rw: number,
+    rh: number,
+    angleDeg: number,
+  ): number[] {
+    // Screen Y is flipped relative to +Y-up world, so negate angleDeg
+    const rad = (-angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const hw = rw * 0.5;
+    const hh = rh * 0.5;
+    const corners: [number, number][] = [
+      [-hw, -hh],
+      [hw, -hh],
+      [hw, hh],
+      [-hw, hh],
+    ];
+    const pts: number[] = [];
+    for (const [lx, ly] of corners) {
+      pts.push(cx + lx * cos - ly * sin, cy + lx * sin + ly * cos);
+    }
+    return pts;
+  }
+
   private drawObstacles(
     obstacles: LiveObstacle[],
+    playerShape: WaveShape,
     toScreenX: (wx: number) => number,
     toScreenY: (wy: number) => number,
     ppu: number,
@@ -340,19 +498,94 @@ export class PixiWaveRenderer {
     const g = this.worldGfx;
 
     for (const obs of obstacles) {
-      const halfW = obs.kind === 'rect' ? (obs.width ?? 1) * 0.5 : (obs.radius ?? 0.5);
-      if (obs.x + halfW < leftX || obs.x - halfW > rightX) continue;
+      const boundR =
+        obs.kind === 'rect'
+          ? Math.hypot(obs.width ?? 1, obs.height ?? 1) * 0.5
+          : (obs.radius ?? 0.5);
+      if (obs.currentX + boundR < leftX || obs.currentX - boundR > rightX) {
+        continue;
+      }
 
-      const accent = obs.accentColor ?? 0xff3b9a;
+      const accent =
+        obs.requiredShape
+          ? GATE_COLOR[obs.requiredShape]
+          : (obs.accentColor ?? 0xff3b9a);
+
+      // Special rendering for Waveform Phase Gates (colorblind-safe with waveform icons!)
+      if (obs.requiredShape && obs.kind === 'rect') {
+        const rw = (obs.width ?? 0.9) * ppu;
+        const rh = (obs.height ?? 8) * ppu;
+        const cx = toScreenX(obs.currentX);
+        const cy = toScreenY(obs.currentY);
+        const rx = cx - rw * 0.5;
+        const ry = cy - rh * 0.5;
+        const matched = playerShape === obs.requiredShape;
+        const passed = Boolean(obs.passedGate);
+        const alphaBase = passed ? 0.15 : matched ? 0.24 : 0.72;
+
+        g.roundRect(rx, ry, rw, rh, Math.min(rw * 0.4, 14)).fill({
+          color: matched ? accent : 0x0b0e18,
+          alpha: alphaBase,
+        });
+        g.roundRect(rx, ry, rw, rh, Math.min(rw * 0.4, 14)).stroke({
+          width: matched ? 2.5 : 3,
+          color: accent,
+          alpha: passed ? 0.35 : matched ? 0.9 : 0.95,
+        });
+
+        // Repeat clear geometric waveform glyphs vertically along the gate
+        const glyphStep = Math.max(46, ppu * 1.15);
+        const glyphCount = Math.max(1, Math.floor((rh - 24) / glyphStep));
+        const startY = cy - ((glyphCount - 1) * glyphStep) * 0.5;
+        for (let i = 0; i < glyphCount; i++) {
+          this.drawWaveformGlyph(
+            g,
+            obs.requiredShape,
+            cx,
+            startY + i * glyphStep,
+            Math.min(rw * 0.72, 26),
+            matched ? 0xffffff : accent,
+            passed ? 0.35 : 0.95,
+          );
+        }
+        continue;
+      }
 
       if (obs.kind === 'rect') {
         const rw = (obs.width ?? 1) * ppu;
         const rh = (obs.height ?? 1) * ppu;
-        const rx = toScreenX(obs.x) - rw * 0.5;
-        const ry = toScreenY(obs.currentY) - rh * 0.5;
+        const cx = toScreenX(obs.currentX);
+        const cy = toScreenY(obs.currentY);
+
+        if (obs.angleDeg) {
+          // Angled / rotated geometric blade (inspired by shapes.png!)
+          const haloPts = this.computeOrientedBoxPoints(
+            cx,
+            cy,
+            rw + 10,
+            rh + 10,
+            obs.angleDeg,
+          );
+          const corePts = this.computeOrientedBoxPoints(
+            cx,
+            cy,
+            rw,
+            rh,
+            obs.angleDeg,
+          );
+          g.poly(haloPts).fill({ color: 0x05070d, alpha: 0.28 });
+          g.poly(corePts).fill({ color: 0x0a0d14, alpha: 0.96 });
+          g.poly(corePts).stroke({ width: 2, color: accent, alpha: 0.8 });
+          // Center LED dot along blade
+          g.circle(cx, cy, Math.min(rw, rh) * 0.22).fill({ color: accent });
+          g.circle(cx, cy, Math.min(rw, rh) * 0.1).fill({ color: 0xffffff });
+          continue;
+        }
+
+        const rx = cx - rw * 0.5;
+        const ry = cy - rh * 0.5;
         const radius = Math.min(rw, rh) * 0.42;
 
-        // Translucent circuit housing halo (signature look from Frequency.png)
         const pad = Math.min(8, ppu * 0.15);
         g.roundRect(rx - pad, ry - pad, rw + pad * 2, rh + pad * 2, radius + pad)
           .fill({
@@ -360,26 +593,22 @@ export class PixiWaveRenderer {
             alpha: obs.teleportHint ? 0.2 : 0.32,
           });
 
-        // Solid obsidian core
         g.roundRect(rx, ry, rw, rh, radius).fill({ color: 0x0a0d14, alpha: 0.96 });
 
         if (obs.teleportHint) {
-          // Cyan electric border & phase-chevron pattern signaling Square-wave teleportability
           const glowPulse = 0.65 + 0.35 * Math.sin(time * 5.2);
           g.roundRect(rx, ry, rw, rh, radius).stroke({
             width: 2.5,
             color: accent,
             alpha: 0.85 * glowPulse,
           });
-          // Internal horizontal dashed energy trace
-          const cy = ry + rh * 0.5;
+          const midY = ry + rh * 0.5;
           for (let px = rx + 18; px < rx + rw - 18; px += 22) {
-            g.moveTo(px, cy)
-              .lineTo(px + 10, cy)
+            g.moveTo(px, midY)
+              .lineTo(px + 10, midY)
               .stroke({ width: 2.5, color: accent, alpha: 0.8, cap: 'round' });
           }
         } else {
-          // Subtle rim & PCB LED pin details
           g.roundRect(rx, ry, rw, rh, radius).stroke({
             width: 1.5,
             color: 0xffffff,
@@ -387,8 +616,6 @@ export class PixiWaveRenderer {
           });
 
           if (rh > rw * 1.4) {
-            // Vertical circuit pillar: LED dots along spine
-            const cx = rx + rw * 0.5;
             const count = Math.max(3, Math.min(7, Math.floor(rh / (ppu * 0.72))));
             const span = rh * 0.65;
             const startY = ry + (rh - span) * 0.5;
@@ -408,26 +635,101 @@ export class PixiWaveRenderer {
               });
             }
           } else {
-            // Horizontal corridor rail: clean tech pin dots
-            const cy = ry + rh * 0.5;
+            const midY = ry + rh * 0.5;
             const step = ppu * 1.4;
             for (let px = rx + ppu * 0.9; px < rx + rw - ppu * 0.8; px += step) {
-              g.circle(px, cy, ppu * 0.11).fill({ color: accent, alpha: 0.7 });
-              g.circle(px, cy, ppu * 0.05).fill({ color: 0xffffff, alpha: 0.85 });
+              g.circle(px, midY, ppu * 0.11).fill({ color: accent, alpha: 0.7 });
+              g.circle(px, midY, ppu * 0.05).fill({
+                color: 0xffffff,
+                alpha: 0.85,
+              });
             }
           }
         }
       } else {
-        // Circular circuit node (homage to Elegance.png & FallingObstacle)
-        const cx = toScreenX(obs.x);
+        // Circular circuit node (inspired by Elegance.png)
+        const cx = toScreenX(obs.currentX);
         const cy = toScreenY(obs.currentY);
         const r = (obs.radius ?? 0.5) * ppu;
+
+        // Subtle orbital track guide if this obstacle orbits
+        if (obs.orbitRadius) {
+          const ox = toScreenX(obs.x);
+          const oy = toScreenY(obs.y);
+          g.circle(ox, oy, obs.orbitRadius * ppu).stroke({
+            width: 1.2,
+            color: 0xffffff,
+            alpha: 0.14,
+          });
+        }
 
         g.circle(cx, cy, r + ppu * 0.18).fill({ color: 0x05070d, alpha: 0.3 });
         g.circle(cx, cy, r).fill({ color: 0x0a0d14, alpha: 0.96 });
         g.circle(cx, cy, r).stroke({ width: 2.2, color: accent, alpha: 0.85 });
-        g.circle(cx, cy, r * 0.45).stroke({ width: 2, color: 0xffffff, alpha: 0.45 });
+        g.circle(cx, cy, r * 0.45).stroke({
+          width: 2,
+          color: 0xffffff,
+          alpha: 0.45,
+        });
         g.circle(cx, cy, r * 0.16).fill({ color: accent, alpha: 0.95 });
+      }
+    }
+  }
+
+  private drawPowerUps(
+    powerups: readonly PowerUpDef[],
+    collectedIds: Set<string>,
+    toScreenX: (wx: number) => number,
+    toScreenY: (wy: number) => number,
+    ppu: number,
+    leftX: number,
+    rightX: number,
+    time: number,
+  ): void {
+    const g = this.worldGfx;
+    for (const pu of powerups) {
+      if (collectedIds.has(pu.id)) continue;
+      if (pu.x < leftX || pu.x > rightX) continue;
+      const sx = toScreenX(pu.x);
+      const bob = Math.sin(time * 3.8 + pu.x) * 0.1;
+      const sy = toScreenY(pu.y + bob);
+      const r = ppu * 0.38;
+
+      const color =
+        pu.kind === 'shield'
+          ? 0x57f7ff
+          : pu.kind === 'magnet'
+            ? 0xffd166
+            : 0xd980ff;
+
+      g.circle(sx, sy, r * 1.9).fill({ color, alpha: 0.16 });
+      g.circle(sx, sy, r * 1.15).stroke({ width: 2.2, color, alpha: 0.92 });
+
+      if (pu.kind === 'shield') {
+        // Hexagon shield icon
+        const pts: number[] = [];
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3 + time * 0.6;
+          pts.push(sx + Math.cos(a) * r * 0.65, sy + Math.sin(a) * r * 0.65);
+        }
+        g.poly(pts).fill({ color, alpha: 0.85 });
+      } else if (pu.kind === 'magnet') {
+        // Diamond magnet core
+        const pts = [
+          sx,
+          sy - r * 0.72,
+          sx + r * 0.62,
+          sy,
+          sx,
+          sy + r * 0.72,
+          sx - r * 0.62,
+          sy,
+        ];
+        g.poly(pts).fill({ color, alpha: 0.9 });
+      } else {
+        // Twin concentric ghost rings
+        g.circle(sx, sy, r * 0.65).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+        g.circle(sx, sy, r * 0.3).fill({ color, alpha: 0.9 });
       }
     }
   }
@@ -442,8 +744,8 @@ export class PixiWaveRenderer {
   ): void {
     const g = this.worldGfx;
 
-    for (const col of state.level.collectibles) {
-      if (state.collectedIds.has(col.id)) continue;
+    for (const col of state.collectibles) {
+      if (col.collected) continue;
       if (col.x < leftX || col.x > rightX) continue;
 
       const sx = toScreenX(col.x);
@@ -452,11 +754,9 @@ export class PixiWaveRenderer {
       const pulse = 1 + 0.14 * Math.sin(state.time * 5 + col.x);
       const r = ppu * 0.24 * pulse;
 
-      // Soft warm amber halo (inspired by the glowing orange triangle collectibles in Frequency.png!)
       g.circle(sx, sy, r * 2.4).fill({ color: 0xffb84d, alpha: 0.15 });
       g.circle(sx, sy, r * 1.45).fill({ color: 0xffd166, alpha: 0.28 });
 
-      // Glowing crisp triangle core
       const angle = state.time * 1.4 + col.x;
       const pts: number[] = [];
       for (let i = 0; i < 3; i++) {
@@ -489,7 +789,12 @@ export class PixiWaveRenderer {
     for (let i = 0; i < samples; i++) {
       const sx = i * stepPx;
       const dx = (sx - particleScreenX) / ppu;
-      const wy = evaluateWaveAt(state.wave, dx);
+      const wy = evaluateEffectiveWaveAt(
+        state.wave,
+        dx,
+        state.level.zones,
+        state.time,
+      );
       const sy = toScreenY(wy);
       const jumped =
         i > 0 &&
@@ -499,7 +804,6 @@ export class PixiWaveRenderer {
       prevY = sy;
     }
 
-    // Soft outer glow pass
     let drawing = false;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -518,12 +822,10 @@ export class PixiWaveRenderer {
       join: 'round',
     });
 
-    // Crisp main wave core pass
     drawing = false;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       if (p.jumped && i > 0) {
-        // Draw dashed vertical phase-teleport indicator on square/saw jumps!
         const prev = pts[i - 1];
         const yMin = Math.min(prev.y, p.y);
         const yMax = Math.max(prev.y, p.y);
@@ -560,7 +862,15 @@ export class PixiWaveRenderer {
     const g = this.fxGfx;
     g.clear();
 
-    // 1. Phase-teleport lightning flash
+    // Subtle cool vignette border while Focus slow-motion is active
+    if (state.focusActive) {
+      g.rect(0, 0, w, h).stroke({
+        width: 10,
+        color: 0x57f7ff,
+        alpha: 0.26,
+      });
+    }
+
     for (const f of state.teleportFlashes) {
       const t = f.life / f.maxLife;
       const sx = toScreenX(f.x);
@@ -584,7 +894,6 @@ export class PixiWaveRenderer {
       });
     }
 
-    // 2. Particle motion trail
     const trail = state.trail;
     for (let i = 1; i < trail.length; i++) {
       const a = trail[i - 1];
@@ -601,19 +910,46 @@ export class PixiWaveRenderer {
         });
     }
 
-    // 3. The Electron particle itself (morphs shape with active waveform!)
     if (state.screen !== 'menu' && state.particleAlive) {
       const px = toScreenX(state.particleX);
       const py = toScreenY(state.particleY);
       const r = ppu * 0.31;
       const tint = SHAPE_TINT[state.wave.shape];
+      const isGhost = state.activePowerUps.ghostRemaining > 0;
+      const bodyAlpha = isGhost
+        ? 0.45 + 0.2 * Math.sin(state.time * 14)
+        : state.invulnerable
+          ? 0.5 + 0.4 * Math.sin(state.time * 24)
+          : 1;
 
-      // Ambient glow rings
-      g.circle(px, py, r * 2.5).fill({ color: tint, alpha: 0.14 });
-      g.circle(px, py, r * 1.55).fill({ color: tint, alpha: 0.28 });
+      g.circle(px, py, r * 2.5).fill({
+        color: isGhost ? 0xd980ff : tint,
+        alpha: 0.14,
+      });
+      g.circle(px, py, r * 1.55).fill({
+        color: isGhost ? 0xd980ff : tint,
+        alpha: 0.28,
+      });
 
-      // Slow-motion grace ring after checkpoint respawn
-      if (state.slowMoFactor < 0.98) {
+      // Capacitor Shield ring
+      if (state.activePowerUps.shield) {
+        g.circle(px, py, r * 1.95).stroke({
+          width: 2.6,
+          color: 0x57f7ff,
+          alpha: 0.85 + 0.15 * Math.sin(state.time * 8),
+        });
+      }
+
+      // Magnet subtle aura
+      if (state.activePowerUps.magnetRemaining > 0) {
+        g.circle(px, py, r * (2.3 + 0.35 * Math.sin(state.time * 6))).stroke({
+          width: 1.5,
+          color: 0xffd166,
+          alpha: 0.55,
+        });
+      }
+
+      if (state.slowMoFactor < 0.95 && !state.focusActive) {
         g.circle(px, py, r * 2.1).stroke({
           width: 2,
           color: 0x3bf5d0,
@@ -621,21 +957,20 @@ export class PixiWaveRenderer {
         });
       }
 
-      // Morphing electron geometry:
-      // sine -> circle, triangle/saw -> directional triangle, square -> crisp square
       if (state.wave.shape === 'sine') {
-        g.circle(px, py, r).fill({ color: 0xffffff });
-        g.circle(px, py, r * 0.45).fill({ color: 0x3bf5d0 });
+        g.circle(px, py, r).fill({ color: 0xffffff, alpha: bodyAlpha });
+        g.circle(px, py, r * 0.45).fill({ color: 0x3bf5d0, alpha: bodyAlpha });
       } else if (state.wave.shape === 'square') {
         const s = r * 1.75;
         g.roundRect(px - s * 0.5, py - s * 0.5, s, s, 4).fill({
           color: 0xffffff,
+          alpha: bodyAlpha,
         });
         g.roundRect(px - s * 0.28, py - s * 0.28, s * 0.56, s * 0.56, 2).fill({
           color: 0x45f3ff,
+          alpha: bodyAlpha,
         });
       } else {
-        // Triangle / Sawtooth pointed along tangent (-angle because screen Y is flipped)
         const ang = -state.particleAngle;
         const tipR = r * 1.32;
         const backR = r * 1.05;
@@ -647,21 +982,23 @@ export class PixiWaveRenderer {
           px + Math.cos(ang - 2.35) * backR,
           py + Math.sin(ang - 2.35) * backR,
         ];
-        g.poly(pts).fill({ color: 0xffffff });
+        g.poly(pts).fill({ color: 0xffffff, alpha: bodyAlpha });
         g.circle(px, py, r * 0.34).fill({
           color: state.wave.shape === 'saw' ? 0xffb020 : 0x57f7ff,
+          alpha: bodyAlpha,
         });
       }
     }
 
-    // 4. Explosion / pickup burst particles
     for (const b of state.bursts) {
       const alpha = clamp(b.life / b.maxLife, 0, 1);
-      g.circle(toScreenX(b.x), toScreenY(b.y), b.size * ppu * (0.4 + 0.6 * alpha))
-        .fill({ color: b.color, alpha });
+      g.circle(
+        toScreenX(b.x),
+        toScreenY(b.y),
+        b.size * ppu * (0.4 + 0.6 * alpha),
+      ).fill({ color: b.color, alpha });
     }
 
-    // 5. Smooth bright flash fade on level complete (homage to EndLevel.cs)
     if (state.completeFade > 0) {
       g.rect(0, 0, w, h).fill({
         color: 0xffffff,

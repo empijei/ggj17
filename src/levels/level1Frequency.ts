@@ -14,9 +14,14 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
   id: 'level-1-frequency',
   index: 1,
   name: 'FREQUENCY',
+  badge: 'TUTORIAL',
   subtitle: '01 // TUTORIAL — LEARN TO SCULPT THE WAVE',
+  description:
+    'A calm introduction to sculpting the wave: weave through wide circuit pillars, tune amplitude for corridors, and phase-teleport across cyan rails with Square wave.',
+  mechanicsTags: ['Frequency', 'Amplitude', 'Square Teleport'],
   length: 215,
   bpm: 108,
+  musicTheme: 'dorian-calm',
   initialWave: {
     shape: 'sine',
     amplitude: 2.35,

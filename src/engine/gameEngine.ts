@@ -1,4 +1,5 @@
 import type {
+  ActivePowerUps,
   ControlPermissions,
   GameScreen,
   HudSnapshot,
@@ -11,17 +12,27 @@ import type {
 import { ALL_WAVE_SHAPES } from '../types.ts';
 import {
   circleIntersectsCircle,
-  circleIntersectsRect,
+  circleIntersectsOrientedRect,
   clamp,
   crossedWaveDiscontinuity,
-  evaluateWaveAt,
+  distanceToOrientedRect,
+  evaluateEffectiveWaveAt,
   evaluateWaveSlopeAngle,
 } from '../wave/waveMath.ts';
 import { InputManager } from './input.ts';
 import { ProceduralAudioEngine } from '../audio/proceduralAudio.ts';
 
 export interface LiveObstacle extends ObstacleDef {
+  currentX: number;
   currentY: number;
+  passedGate?: boolean;
+}
+
+export interface LiveCollectible {
+  id: string;
+  x: number;
+  y: number;
+  collected: boolean;
 }
 
 export interface TrailPoint {
@@ -58,8 +69,12 @@ export interface RenderState {
   particleY: number;
   particleAngle: number;
   particleAlive: boolean;
+  invulnerable: boolean;
+  activePowerUps: ActivePowerUps;
+  focusActive: boolean;
   obstacles: LiveObstacle[];
-  collectedIds: Set<string>;
+  collectibles: LiveCollectible[];
+  collectedPowerUpIds: Set<string>;
   reachedCheckpoints: Set<string>;
   trail: TrailPoint[];
   bursts: BurstParticle[];
@@ -81,23 +96,33 @@ const FREQ_CHANGE_BASE = 0.42;
 const FREQ_CHANGE_SCALE = 0.95;
 const PARTICLE_COLLISION_RADIUS = 0.21;
 const COLLECTIBLE_RADIUS = 0.46;
+const POWERUP_RADIUS = 0.52;
+const GRAZE_MARGIN = 0.55;
 const WORLD_HALF_HEIGHT = 5.0;
 const RESPAWN_DELAY = 0.72;
 const SLOW_MO_DURATION = 1.85;
+const PHASE_INVERT_COOLDOWN = 0.45;
+const SHIELD_IFRAME_DURATION = 1.1;
+const MAGNET_DURATION = 8.5;
+const GHOST_DURATION = 3.8;
 const FIXED_DT = 1 / 120;
 
 export class GameEngine {
   private level: LevelDef;
+  private hasNextLevel = false;
   private screen: GameScreen = 'menu';
   private wave: WaveState;
   private permissions: ControlPermissions;
   private unlockAllControls = false;
+  private assistSpeed = 1.0;
 
   private obstacles: LiveObstacle[] = [];
-  private collectedIds = new Set<string>();
+  private collectibles: LiveCollectible[] = [];
+  private collectedPowerUpIds = new Set<string>();
   private reachedCheckpoints = new Set<string>();
   private triggeredActivators = new Set<string>();
   private dismissedTutorials = new Set<string>();
+  private grazedObstacleIds = new Set<string>();
   private activeTutorial: TutorialPromptDef | null = null;
   private tutorialShownElapsed = 0;
 
@@ -108,6 +133,16 @@ export class GameEngine {
   private particleAlive = true;
   private respawnTimer = 0;
   private slowMoTimer = 0;
+  private shieldIframes = 0;
+  private phaseInvertCooldown = 0;
+  private focusEnergy = 1.0;
+  private focusActive = false;
+  private activePowerUps: ActivePowerUps = {
+    shield: false,
+    magnetRemaining: 0,
+    ghostRemaining: 0,
+  };
+
   private screenShake = 0;
   private completeFade = 0;
 
@@ -131,9 +166,17 @@ export class GameEngine {
 
   private onHudUpdate?: (snapshot: HudSnapshot) => void;
   private onRender?: (state: RenderState) => void;
+  private onLevelComplete?: (result: {
+    levelId: string;
+    elapsedSeconds: number;
+    deaths: number;
+    collected: number;
+    totalCollectibles: number;
+  }) => void;
 
-  constructor(level: LevelDef) {
+  constructor(level: LevelDef, hasNextLevel = false) {
     this.level = level;
+    this.hasNextLevel = hasNextLevel;
     this.wave = this.makeInitialWave(level);
     this.permissions = this.clonePermissions(level.initialPermissions);
     this.resetLevelEntities();
@@ -156,24 +199,35 @@ export class GameEngine {
         amplitude: true,
         frequency: true,
         shapes: [...ALL_WAVE_SHAPES],
+        phaseInvert: true,
+        focus: true,
       };
     }
     return {
       amplitude: p.amplitude,
       frequency: p.frequency,
       shapes: [...p.shapes],
+      phaseInvert: Boolean(p.phaseInvert),
+      focus: Boolean(p.focus),
     };
   }
 
   private resetLevelEntities(): void {
     this.obstacles = this.level.obstacles.map((o) => ({
       ...o,
+      currentX: o.x,
       currentY: o.y,
+      passedGate: false,
     }));
-    this.collectedIds.clear();
+    this.collectibles = this.level.collectibles.map((c) => ({
+      ...c,
+      collected: false,
+    }));
+    this.collectedPowerUpIds.clear();
     this.reachedCheckpoints.clear();
     this.triggeredActivators.clear();
     this.dismissedTutorials.clear();
+    this.grazedObstacleIds.clear();
     this.activeTutorial = null;
     this.savedCheckpoint = null;
     this.checkpointBanner = null;
@@ -184,6 +238,15 @@ export class GameEngine {
     this.particleAlive = true;
     this.respawnTimer = 0;
     this.slowMoTimer = 0;
+    this.shieldIframes = 0;
+    this.phaseInvertCooldown = 0;
+    this.focusEnergy = 1.0;
+    this.focusActive = false;
+    this.activePowerUps = {
+      shield: false,
+      magnetRemaining: 0,
+      ghostRemaining: 0,
+    };
     this.screenShake = 0;
     this.completeFade = 0;
     this.deaths = 0;
@@ -193,20 +256,30 @@ export class GameEngine {
   setCallbacks(
     onRender: (state: RenderState) => void,
     onHudUpdate: (snapshot: HudSnapshot) => void,
+    onLevelComplete?: (result: {
+      levelId: string;
+      elapsedSeconds: number;
+      deaths: number;
+      collected: number;
+      totalCollectibles: number;
+    }) => void,
   ): void {
     this.onRender = onRender;
     this.onHudUpdate = onHudUpdate;
+    this.onLevelComplete = onLevelComplete;
   }
 
-  setUnlockAllControls(enabled: boolean): void {
-    this.unlockAllControls = enabled;
-    if (enabled) {
-      this.permissions = {
-        amplitude: true,
-        frequency: true,
-        shapes: [...ALL_WAVE_SHAPES],
-      };
-    }
+  setLevelPreview(level: LevelDef, hasNextLevel: boolean): void {
+    this.level = level;
+    this.hasNextLevel = hasNextLevel;
+    this.wave = this.makeInitialWave(level);
+    this.permissions = this.clonePermissions(level.initialPermissions);
+    this.resetLevelEntities();
+    this.emitHud();
+  }
+
+  setAssistSpeed(speed: number): void {
+    this.assistSpeed = clamp(speed, 0.75, 1.25);
     this.emitHud();
   }
 
@@ -217,7 +290,10 @@ export class GameEngine {
     this.lastFrameMs = performance.now();
     this.emitHud();
     const tick = (now: number) => {
-      const rawDt = Math.min(0.05, Math.max(0, (now - this.lastFrameMs) / 1000));
+      const rawDt = Math.min(
+        0.05,
+        Math.max(0, (now - this.lastFrameMs) / 1000),
+      );
       this.lastFrameMs = now;
       this.update(rawDt);
       this.rafId = requestAnimationFrame(tick);
@@ -241,20 +317,33 @@ export class GameEngine {
     }
   };
 
-  startLevel(unlockAll = this.unlockAllControls): void {
+  startLevel(
+    level: LevelDef = this.level,
+    hasNextLevel = this.hasNextLevel,
+    unlockAll = this.unlockAllControls,
+    assistSpeed = this.assistSpeed,
+  ): void {
+    this.level = level;
+    this.hasNextLevel = hasNextLevel;
     this.unlockAllControls = unlockAll;
+    this.assistSpeed = clamp(assistSpeed, 0.75, 1.25);
     this.wave = this.makeInitialWave(this.level);
     this.permissions = this.clonePermissions(this.level.initialPermissions);
     this.resetLevelEntities();
     this.screen = 'playing';
     this.audio.unlock();
     this.audio.setPaused(false);
-    this.audio.startMusic(this.level.bpm);
+    this.audio.startMusic(this.level.bpm, this.level.musicTheme);
     this.emitHud();
   }
 
   restartFromStart(): void {
-    this.startLevel(this.unlockAllControls);
+    this.startLevel(
+      this.level,
+      this.hasNextLevel,
+      this.unlockAllControls,
+      this.assistSpeed,
+    );
   }
 
   returnToMenu(): void {
@@ -284,6 +373,11 @@ export class GameEngine {
     this.input.requestShapeFromUI(shape);
   }
 
+  triggerPhaseInvertFromUI(): void {
+    if (this.screen !== 'playing') return;
+    this.input.requestPhaseInvertFromUI();
+  }
+
   private update(realDt: number): void {
     this.worldTime += realDt;
     const frame = this.input.poll();
@@ -307,9 +401,9 @@ export class GameEngine {
     }
 
     if (this.screen === 'menu') {
-      // Gentle ambient scrolling wave behind the title menu
-      this.wave.phaseRad += this.wave.frequency * this.wave.speed * realDt * 0.45;
-      this.wave.amplitude = 2.1 + Math.sin(this.worldTime * 0.6) * 0.55;
+      this.wave.phaseRad +=
+        this.wave.frequency * this.wave.speed * realDt * 0.45;
+      this.wave.amplitude = 2.0 + Math.sin(this.worldTime * 0.6) * 0.55;
       this.renderFrame();
       return;
     }
@@ -326,16 +420,14 @@ export class GameEngine {
       return;
     }
 
-    // Active playing state — fixed-timestep simulation
     this.accumulator += realDt;
     while (this.accumulator >= FIXED_DT) {
       this.stepSimulation(FIXED_DT, frame);
-      // Consume one-shot shape request on first fixed substep
       frame.requestedShape = null;
+      frame.phaseInvertPressed = false;
       this.accumulator -= FIXED_DT;
     }
 
-    // Update procedural audio parameters continuously from wave state
     const slowFactor = this.getCurrentTimeScale();
     this.audio.updateWaveState(this.wave, this.level.limits, slowFactor);
 
@@ -349,10 +441,29 @@ export class GameEngine {
   }
 
   private getCurrentTimeScale(): number {
-    if (this.slowMoTimer <= 0) return 1.0;
-    const t = 1 - this.slowMoTimer / SLOW_MO_DURATION;
-    // Smoothly ramp from 0.62 back to 1.0 over the grace period (homage to CheckpointSystem.cs)
-    return 0.62 + 0.38 * (t * t);
+    let scale = this.assistSpeed;
+    if (this.slowMoTimer > 0) {
+      const t = 1 - this.slowMoTimer / SLOW_MO_DURATION;
+      scale *= 0.62 + 0.38 * (t * t);
+    }
+    if (this.focusActive) {
+      scale *= 0.52;
+    }
+    return scale;
+  }
+
+  private getActiveZoneLabel(): string | null {
+    const zones = this.level.zones;
+    if (!zones) return null;
+    for (const z of zones) {
+      if (this.wave.offset >= z.xStart && this.wave.offset <= z.xEnd) {
+        if (z.label) return z.label;
+        if (z.kind === 'amplifier') return 'AMPLIFIER FIELD';
+        if (z.kind === 'dampener') return 'DAMPENER FIELD';
+        return 'INTERFERENCE ZONE';
+      }
+    }
+    return null;
   }
 
   private stepSimulation(
@@ -362,7 +473,10 @@ export class GameEngine {
     this.updateVisualEffects(realDt);
 
     if (this.checkpointBannerTimer > 0) {
-      this.checkpointBannerTimer = Math.max(0, this.checkpointBannerTimer - realDt);
+      this.checkpointBannerTimer = Math.max(
+        0,
+        this.checkpointBannerTimer - realDt,
+      );
       if (this.checkpointBannerTimer === 0) {
         this.checkpointBanner = null;
       }
@@ -379,12 +493,42 @@ export class GameEngine {
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - realDt);
     }
+    if (this.shieldIframes > 0) {
+      this.shieldIframes = Math.max(0, this.shieldIframes - realDt);
+    }
+    if (this.phaseInvertCooldown > 0) {
+      this.phaseInvertCooldown = Math.max(0, this.phaseInvertCooldown - realDt);
+    }
+    if (this.activePowerUps.magnetRemaining > 0) {
+      this.activePowerUps.magnetRemaining = Math.max(
+        0,
+        this.activePowerUps.magnetRemaining - realDt,
+      );
+    }
+    if (this.activePowerUps.ghostRemaining > 0) {
+      this.activePowerUps.ghostRemaining = Math.max(
+        0,
+        this.activePowerUps.ghostRemaining - realDt,
+      );
+    }
+
+    // Focus / Time Dilation energy management
+    if (this.permissions.focus && frame.focusHeld && this.focusEnergy > 0.04) {
+      this.focusActive = true;
+      this.focusEnergy = Math.max(0, this.focusEnergy - realDt * 0.32);
+      if (this.focusEnergy <= 0.01) {
+        this.focusActive = false;
+      }
+    } else {
+      this.focusActive = false;
+      this.focusEnergy = Math.min(1, this.focusEnergy + realDt * 0.14);
+    }
 
     const timeScale = this.getCurrentTimeScale();
     const dt = realDt * timeScale;
     this.elapsedSeconds += realDt;
 
-    // 1. Apply player wave controls (frame-rate independent!)
+    // 1. Player wave controls
     const { limits } = this.level;
     if (this.permissions.amplitude && Math.abs(frame.amplitudeAxis) > 0.01) {
       this.wave.amplitude = clamp(
@@ -395,12 +539,11 @@ export class GameEngine {
     }
 
     if (this.permissions.frequency && Math.abs(frame.frequencyAxis) > 0.01) {
-      // Smooth exponential-feel sensitivity: pressing Right stretches wave (lowers freq),
-      // pressing Left compresses wave (raises freq), matching original Controls.cs.
       const normFreq =
         (this.wave.frequency - limits.minFrequency) /
         Math.max(0.001, limits.maxFrequency - limits.minFrequency);
-      const speedFactor = FREQ_CHANGE_BASE + Math.pow(normFreq, 1.15) * FREQ_CHANGE_SCALE;
+      const speedFactor =
+        FREQ_CHANGE_BASE + Math.pow(normFreq, 1.15) * FREQ_CHANGE_SCALE;
       this.wave.frequency = clamp(
         this.wave.frequency - frame.frequencyAxis * speedFactor * dt,
         limits.minFrequency,
@@ -418,7 +561,46 @@ export class GameEngine {
       this.emitHud();
     }
 
-    // Dismiss active tutorial once player demonstrates the action
+    // 180° Phase Invert ability (flips wave vertically by π radians!)
+    let didManualInvert = false;
+    if (
+      this.permissions.phaseInvert &&
+      frame.phaseInvertPressed &&
+      this.phaseInvertCooldown <= 0
+    ) {
+      const yBefore = evaluateEffectiveWaveAt(
+        this.wave,
+        0,
+        this.level.zones,
+        this.worldTime,
+      );
+      this.wave.phaseRad += Math.PI;
+      const yAfter = evaluateEffectiveWaveAt(
+        this.wave,
+        0,
+        this.level.zones,
+        this.worldTime,
+      );
+      this.phaseInvertCooldown = PHASE_INVERT_COOLDOWN;
+      didManualInvert = true;
+      this.audio.playPhaseInvert();
+      this.teleportFlashes.push({
+        x: this.wave.offset,
+        yFrom: yBefore,
+        yTo: yAfter,
+        life: 0.3,
+        maxLife: 0.3,
+      });
+      this.trail.push({
+        x: this.wave.offset,
+        y: yAfter,
+        age: 0,
+        broken: true,
+      });
+      this.emitHud();
+    }
+
+    // Dismiss tutorial after player demonstrates the action (or after comfortable display window)
     if (this.activeTutorial) {
       this.tutorialShownElapsed += realDt;
       const done =
@@ -429,7 +611,12 @@ export class GameEngine {
         (this.activeTutorial.action === 'shape-square' &&
           this.wave.shape === 'square') ||
         (this.activeTutorial.action === 'any-shape' &&
-          this.wave.shape !== 'sine');
+          this.wave.shape !== 'sine') ||
+        (this.activeTutorial.action === 'phase-invert' && didManualInvert) ||
+        (this.activeTutorial.action === 'focus' && this.focusActive) ||
+        (this.activeTutorial.action === 'timed' &&
+          this.tutorialShownElapsed > 4.5);
+
       if (done && this.tutorialShownElapsed > 1.6) {
         this.dismissedTutorials.add(this.activeTutorial.id);
         this.activeTutorial = null;
@@ -441,34 +628,46 @@ export class GameEngine {
       }
     }
 
-    // 2. Advance moving obstacles
+    // 2. Advance moving & orbiting obstacles
     for (const obs of this.obstacles) {
-      if (obs.velocityY) {
+      if (obs.orbitRadius && obs.orbitSpeed) {
+        const ang = (obs.orbitPhase ?? 0) + this.elapsedSeconds * obs.orbitSpeed;
+        obs.currentX = obs.x + Math.cos(ang) * obs.orbitRadius;
+        obs.currentY = obs.y + Math.sin(ang) * obs.orbitRadius;
+      } else if (obs.velocityY) {
         obs.currentY += obs.velocityY * dt;
-        const limit = WORLD_HALF_HEIGHT + (obs.radius ?? (obs.height ?? 1) * 0.5) + 0.5;
+        const limit =
+          WORLD_HALF_HEIGHT + (obs.radius ?? (obs.height ?? 1) * 0.5) + 0.5;
         if (obs.currentY < -limit) obs.currentY += limit * 2;
         if (obs.currentY > limit) obs.currentY -= limit * 2;
       }
     }
 
-    // 3. Advance wave offset & phase while preserving world-space stability!
+    // 3. Advance wave offset & phase while preserving world-space stability
     const prevOffset = this.wave.offset;
     const prevPhase = this.wave.phaseRad;
-    const prevY = evaluateWaveAt(this.wave, 0);
+    const prevY = evaluateEffectiveWaveAt(
+      this.wave,
+      0,
+      this.level.zones,
+      this.worldTime,
+    );
 
     const dOffset = this.wave.speed * dt;
     this.wave.offset += dOffset;
     this.wave.phaseRad += this.wave.frequency * dOffset;
 
-    const nextY = evaluateWaveAt(this.wave, 0);
-    const didTeleport = crossedWaveDiscontinuity(
-      this.wave.shape,
-      prevPhase,
-      this.wave.phaseRad,
+    const nextY = evaluateEffectiveWaveAt(
+      this.wave,
+      0,
+      this.level.zones,
+      this.worldTime,
     );
+    const didTeleport =
+      didManualInvert ||
+      crossedWaveDiscontinuity(this.wave.shape, prevPhase, this.wave.phaseRad);
 
-    // Trail & phase-teleport VFX
-    if (didTeleport && Math.abs(nextY - prevY) > 0.6) {
+    if (didTeleport && !didManualInvert && Math.abs(nextY - prevY) > 0.6) {
       this.teleportFlashes.push({
         x: this.wave.offset,
         yFrom: prevY,
@@ -483,7 +682,7 @@ export class GameEngine {
         broken: true,
       });
       this.audio.playPhaseTeleport();
-    } else {
+    } else if (!didManualInvert) {
       this.trail.push({ x: this.wave.offset, y: nextY, age: 0 });
     }
 
@@ -530,9 +729,56 @@ export class GameEngine {
       }
     }
 
-    // 5. Collectibles check
-    for (const col of this.level.collectibles) {
-      if (this.collectedIds.has(col.id)) continue;
+    // 5. Power-Up pickups
+    if (this.level.powerups) {
+      for (const pu of this.level.powerups) {
+        if (this.collectedPowerUpIds.has(pu.id)) continue;
+        if (Math.abs(pu.x - this.wave.offset) > 1.2) continue;
+        if (
+          circleIntersectsCircle(
+            this.wave.offset,
+            nextY,
+            PARTICLE_COLLISION_RADIUS,
+            pu.x,
+            pu.y,
+            POWERUP_RADIUS,
+          )
+        ) {
+          this.collectedPowerUpIds.add(pu.id);
+          this.audio.playPowerUp();
+          if (pu.kind === 'shield') {
+            this.activePowerUps.shield = true;
+            this.checkpointBanner = 'CAPACITOR SHIELD ACTIVE';
+            this.checkpointBannerTimer = 1.8;
+            this.spawnBurst(pu.x, pu.y, 0x57f7ff, 20);
+          } else if (pu.kind === 'magnet') {
+            this.activePowerUps.magnetRemaining = MAGNET_DURATION;
+            this.checkpointBanner = 'NODE MAGNET ACTIVE';
+            this.checkpointBannerTimer = 1.8;
+            this.spawnBurst(pu.x, pu.y, 0xffd166, 20);
+          } else if (pu.kind === 'ghost') {
+            this.activePowerUps.ghostRemaining = GHOST_DURATION;
+            this.checkpointBanner = 'PHASE GHOST — INTANGIBLE';
+            this.checkpointBannerTimer = 1.8;
+            this.spawnBurst(pu.x, pu.y, 0xd980ff, 20);
+          }
+          this.emitHud();
+        }
+      }
+    }
+
+    // 6. Energy Node collectibles (with Magnet attraction!)
+    const magnetOn = this.activePowerUps.magnetRemaining > 0;
+    for (const col of this.collectibles) {
+      if (col.collected) continue;
+      if (magnetOn) {
+        const dist = Math.hypot(col.x - this.wave.offset, col.y - nextY);
+        if (dist < 4.5 && dist > 0.05) {
+          const pull = (1 - dist / 4.5) * 14 * realDt;
+          col.x += ((this.wave.offset - col.x) / dist) * pull;
+          col.y += ((nextY - col.y) / dist) * pull;
+        }
+      }
       if (Math.abs(col.x - this.wave.offset) > 1.2) continue;
       if (
         circleIntersectsCircle(
@@ -544,92 +790,162 @@ export class GameEngine {
           COLLECTIBLE_RADIUS,
         )
       ) {
-        this.collectedIds.add(col.id);
+        col.collected = true;
         this.lastPickupAt = performance.now();
+        this.focusEnergy = Math.min(1, this.focusEnergy + 0.14);
         this.audio.playPickup();
         this.spawnBurst(col.x, col.y, 0xffc857, 16);
         this.emitHud();
       }
     }
 
-    // 6. Obstacle collision check
-    // - On a Square/Saw phase-teleport: ONLY test the landing position (x, nextY),
-    //   allowing the particle to teleport cleanly across central barriers!
-    // - On continuous movement: sub-step along the segment to prevent tunneling.
-    const hit = didTeleport
-      ? this.checkPointCollision(this.wave.offset, nextY)
-      : this.checkSweptCollision(prevOffset, prevY, this.wave.offset, nextY);
+    // 7. Obstacle collision + Waveform Phase Gate pass-through + Graze check
+    const intangible =
+      this.activePowerUps.ghostRemaining > 0 || this.shieldIframes > 0;
 
-    if (hit) {
-      this.triggerDeath(this.wave.offset, nextY);
-      return;
+    if (!intangible) {
+      const hitObs = didTeleport
+        ? this.findCollidingObstacle(this.wave.offset, nextY)
+        : this.findSweptCollidingObstacle(
+            prevOffset,
+            prevY,
+            this.wave.offset,
+            nextY,
+          );
+
+      if (hitObs) {
+        if (this.activePowerUps.shield) {
+          // Capacitor Shield absorbs the collision cleanly!
+          this.activePowerUps.shield = false;
+          this.shieldIframes = SHIELD_IFRAME_DURATION;
+          this.screenShake = 0.25;
+          this.audio.playShieldBreak();
+          this.spawnBurst(this.wave.offset, nextY, 0x57f7ff, 26);
+          this.checkpointBanner = 'SHIELD ABSORBED IMPACT';
+          this.checkpointBannerTimer = 1.4;
+          this.emitHud();
+        } else {
+          this.triggerDeath(this.wave.offset, nextY);
+          return;
+        }
+      } else {
+        this.checkNearMissGraze(this.wave.offset, nextY);
+      }
     }
 
-    // 7. End-of-level finish gate
+    // 8. End-of-level finish gate
     if (this.wave.offset >= this.level.length) {
       this.screen = 'complete';
       this.completeFade = 0;
       this.audio.playLevelComplete();
       this.spawnBurst(this.wave.offset, nextY, 0xffffff, 36);
+      const collectedCount = this.collectibles.filter((c) => c.collected).length;
+      if (this.onLevelComplete) {
+        this.onLevelComplete({
+          levelId: this.level.id,
+          elapsedSeconds: this.elapsedSeconds,
+          deaths: this.deaths,
+          collected: collectedCount,
+          totalCollectibles: this.collectibles.length,
+        });
+      }
       this.emitHud();
     }
   }
 
-  private checkSweptCollision(
+  private findSweptCollidingObstacle(
     x0: number,
     y0: number,
     x1: number,
     y1: number,
-  ): boolean {
+  ): LiveObstacle | null {
     const dist = Math.hypot(x1 - x0, y1 - y0);
     const steps = Math.max(1, Math.ceil(dist / 0.12));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const sx = x0 + (x1 - x0) * t;
       const sy = y0 + (y1 - y0) * t;
-      if (this.checkPointCollision(sx, sy)) {
-        return true;
-      }
+      const hit = this.findCollidingObstacle(sx, sy);
+      if (hit) return hit;
     }
-    return false;
+    return null;
   }
 
-  private checkPointCollision(px: number, py: number): boolean {
+  private findCollidingObstacle(px: number, py: number): LiveObstacle | null {
     for (const obs of this.obstacles) {
-      const halfW = obs.kind === 'rect' ? (obs.width ?? 1) * 0.5 : (obs.radius ?? 0.5);
-      if (Math.abs(obs.x - px) > halfW + PARTICLE_COLLISION_RADIUS + 0.1) {
+      const boundR =
+        obs.kind === 'rect'
+          ? Math.hypot(obs.width ?? 1, obs.height ?? 1) * 0.5
+          : (obs.radius ?? 0.5);
+      if (Math.abs(obs.currentX - px) > boundR + PARTICLE_COLLISION_RADIUS + 0.15) {
         continue;
       }
-      if (obs.kind === 'rect') {
-        if (
-          circleIntersectsRect(
-            px,
-            py,
-            PARTICLE_COLLISION_RADIUS,
-            obs.x,
-            obs.currentY,
-            obs.width ?? 1,
-            obs.height ?? 1,
-          )
-        ) {
-          return true;
+
+      const intersects =
+        obs.kind === 'rect'
+          ? circleIntersectsOrientedRect(
+              px,
+              py,
+              PARTICLE_COLLISION_RADIUS,
+              obs.currentX,
+              obs.currentY,
+              obs.width ?? 1,
+              obs.height ?? 1,
+              obs.angleDeg ?? 0,
+            )
+          : circleIntersectsCircle(
+              px,
+              py,
+              PARTICLE_COLLISION_RADIUS,
+              obs.currentX,
+              obs.currentY,
+              obs.radius ?? 0.5,
+            );
+
+      if (!intersects) continue;
+
+      // Waveform Phase Gate: pass safely if riding the matching waveform!
+      if (obs.requiredShape && obs.requiredShape === this.wave.shape) {
+        if (!obs.passedGate) {
+          obs.passedGate = true;
+          this.focusEnergy = Math.min(1, this.focusEnergy + 0.18);
+          this.audio.playPhaseGatePass();
+          this.spawnBurst(px, py, obs.accentColor ?? 0x3bf5d0, 14);
         }
-      } else {
-        if (
-          circleIntersectsCircle(
-            px,
-            py,
-            PARTICLE_COLLISION_RADIUS,
-            obs.x,
-            obs.currentY,
-            obs.radius ?? 0.5,
-          )
-        ) {
-          return true;
-        }
+        continue;
+      }
+
+      return obs;
+    }
+    return null;
+  }
+
+  private checkNearMissGraze(px: number, py: number): void {
+    for (const obs of this.obstacles) {
+      if (this.grazedObstacleIds.has(obs.id) || obs.requiredShape) continue;
+      if (Math.abs(obs.currentX - px) > 2.5) continue;
+      const dist =
+        obs.kind === 'rect'
+          ? distanceToOrientedRect(
+              px,
+              py,
+              obs.currentX,
+              obs.currentY,
+              obs.width ?? 1,
+              obs.height ?? 1,
+              obs.angleDeg ?? 0,
+            )
+          : Math.max(
+              0,
+              Math.hypot(px - obs.currentX, py - obs.currentY) -
+                (obs.radius ?? 0.5),
+            );
+      if (dist > PARTICLE_COLLISION_RADIUS && dist < PARTICLE_COLLISION_RADIUS + GRAZE_MARGIN) {
+        this.grazedObstacleIds.add(obs.id);
+        this.focusEnergy = Math.min(1, this.focusEnergy + 0.12);
+        this.spawnBurst(px, py, 0x8df8ff, 6);
       }
     }
-    return false;
   }
 
   private triggerDeath(x: number, y: number): void {
@@ -654,21 +970,39 @@ export class GameEngine {
       this.slowMoTimer = SLOW_MO_DURATION * 0.65;
     }
 
-    // Reset any activators at or ahead of the respawn position so they re-trigger reliably
     for (const act of this.level.activators) {
       if (act.x >= this.wave.offset - 0.01) {
         this.triggeredActivators.delete(act.id);
       }
     }
 
-    // Reset moving obstacles to their initial Y for consistent retry timing
     for (const obs of this.obstacles) {
+      obs.currentX = obs.x;
       obs.currentY = obs.y;
+      obs.passedGate = false;
     }
 
+    // Re-enable powerups ahead of the checkpoint on respawn
+    if (this.level.powerups) {
+      for (const pu of this.level.powerups) {
+        if (pu.x >= this.wave.offset - 0.5) {
+          this.collectedPowerUpIds.delete(pu.id);
+        }
+      }
+    }
+
+    this.grazedObstacleIds.clear();
+    this.activePowerUps.ghostRemaining = 0;
+    this.shieldIframes = 0;
+    this.focusEnergy = Math.max(this.focusEnergy, 0.5);
     this.trail = [];
     this.particleAlive = true;
-    const py = evaluateWaveAt(this.wave, 0);
+    const py = evaluateEffectiveWaveAt(
+      this.wave,
+      0,
+      this.level.zones,
+      this.worldTime,
+    );
     this.spawnBurst(this.wave.offset, py, 0x45f3ff, 14);
     this.emitHud();
   }
@@ -723,8 +1057,17 @@ export class GameEngine {
 
   private renderFrame(): void {
     if (!this.onRender) return;
-    const py = evaluateWaveAt(this.wave, 0);
-    const angle = evaluateWaveSlopeAngle(this.wave);
+    const py = evaluateEffectiveWaveAt(
+      this.wave,
+      0,
+      this.level.zones,
+      this.worldTime,
+    );
+    const angle = evaluateWaveSlopeAngle(
+      this.wave,
+      this.level.zones,
+      this.worldTime,
+    );
     this.onRender({
       level: this.level,
       screen: this.screen,
@@ -733,8 +1076,12 @@ export class GameEngine {
       particleY: py,
       particleAngle: angle,
       particleAlive: this.particleAlive,
+      invulnerable: this.shieldIframes > 0,
+      activePowerUps: { ...this.activePowerUps },
+      focusActive: this.focusActive,
       obstacles: this.obstacles,
-      collectedIds: this.collectedIds,
+      collectibles: this.collectibles,
+      collectedPowerUpIds: this.collectedPowerUpIds,
       reachedCheckpoints: this.reachedCheckpoints,
       trail: this.trail,
       bursts: this.bursts,
@@ -748,10 +1095,14 @@ export class GameEngine {
 
   private emitHud(): void {
     if (!this.onHudUpdate) return;
+    const collectedCount = this.collectibles.filter((c) => c.collected).length;
     this.onHudUpdate({
       screen: this.screen,
+      levelId: this.level.id,
+      levelIndex: this.level.index,
       levelName: this.level.name,
       levelSubtitle: this.level.subtitle,
+      hasNextLevel: this.hasNextLevel,
       progress: clamp(this.wave.offset / this.level.length, 0, 1),
       wave: { ...this.wave },
       limits: { ...this.level.limits },
@@ -759,12 +1110,20 @@ export class GameEngine {
         amplitude: this.permissions.amplitude,
         frequency: this.permissions.frequency,
         shapes: [...this.permissions.shapes],
+        phaseInvert: Boolean(this.permissions.phaseInvert),
+        focus: Boolean(this.permissions.focus),
       },
-      collected: this.collectedIds.size,
-      totalCollectibles: this.level.collectibles.length,
+      collected: collectedCount,
+      totalCollectibles: this.collectibles.length,
       deaths: this.deaths,
       elapsedSeconds: this.elapsedSeconds,
       slowMoActive: this.slowMoTimer > 0,
+      focusEnergy: this.focusEnergy,
+      focusActive: this.focusActive,
+      phaseInvertCooldown: this.phaseInvertCooldown,
+      activePowerUps: { ...this.activePowerUps },
+      activeZoneLabel: this.getActiveZoneLabel(),
+      assistSpeed: this.assistSpeed,
       muted: this.audio.isMuted(),
       activeInputDevice: this.activeInputDevice,
       activeTutorial: this.activeTutorial,

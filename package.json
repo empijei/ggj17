@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
     "build": "tsc --noEmit && node scripts/build.mjs",
     "preview": "web-dev-server --root-dir dist --port 8080"
   },

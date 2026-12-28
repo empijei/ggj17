@@ -1,15 +1,7 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import type { HudSnapshot } from '../types.ts';
-
-function computeRank(s: HudSnapshot): string {
-  const ratio =
-    s.totalCollectibles > 0 ? s.collected / s.totalCollectibles : 1;
-  if (s.deaths === 0 && ratio >= 0.85) return 'S';
-  if (s.deaths <= 1 && ratio >= 0.65) return 'A';
-  if (s.deaths <= 3) return 'B';
-  return 'C';
-}
+import { computeLevelRank } from '../engine/storage.ts';
 
 @customElement('wavescape-overlay')
 export class WavescapeOverlay extends LitElement {
@@ -74,7 +66,7 @@ export class WavescapeOverlay extends LitElement {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 10px;
-      margin-bottom: 24px;
+      margin-bottom: 22px;
     }
 
     .stat {
@@ -97,6 +89,35 @@ export class WavescapeOverlay extends LitElement {
       font-weight: 700;
       color: #ffffff;
       font-variant-numeric: tabular-nums;
+    }
+
+    .speed-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 18px;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: rgba(242, 246, 255, 0.72);
+    }
+
+    .speed-pill {
+      cursor: pointer;
+      width: auto;
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f2f6ff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+
+    .speed-pill.active {
+      background: rgba(87, 247, 255, 0.24);
+      border-color: #57f7ff;
     }
 
     .actions {
@@ -147,17 +168,42 @@ export class WavescapeOverlay extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true }));
   }
 
+  private setSpeed(spd: number): void {
+    this.dispatchEvent(
+      new CustomEvent<number>('change-speed', {
+        detail: spd,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   override render() {
     const s = this.snapshot;
     if (!s || (s.screen !== 'paused' && s.screen !== 'complete')) {
       return html``;
     }
 
+    const numStr = String(s.levelIndex).padStart(2, '0');
+
     if (s.screen === 'paused') {
       return html`
         <div class="panel">
-          <div class="kicker">01 // ${s.levelName}</div>
+          <div class="kicker">${numStr} // ${s.levelName}</div>
           <h2>PAUSED</h2>
+          <div class="speed-row">
+            <span>SPEED:</span>
+            ${[0.75, 1.0, 1.25].map(
+              (spd) => html`
+                <button
+                  class="speed-pill ${Math.abs(s.assistSpeed - spd) < 0.01 ? 'active' : ''}"
+                  @click=${() => this.setSpeed(spd)}
+                >
+                  ${spd}×
+                </button>
+              `,
+            )}
+          </div>
           <div class="actions">
             <button class="primary" @click=${() => this.emit('resume')}>
               Resume
@@ -166,17 +212,17 @@ export class WavescapeOverlay extends LitElement {
               Restart Level
             </button>
             <button class="secondary" @click=${() => this.emit('menu')}>
-              Main Menu
+              Level Select
             </button>
           </div>
         </div>
       `;
     }
 
-    const rank = computeRank(s);
+    const rank = computeLevelRank(s.deaths, s.collected, s.totalCollectibles);
     return html`
       <div class="panel">
-        <div class="kicker">01 // ${s.levelName}</div>
+        <div class="kicker">${numStr} // ${s.levelName}</div>
         <h2>PHASE COMPLETE</h2>
         <div class="rank">${rank}</div>
         <div class="stats">
@@ -194,11 +240,21 @@ export class WavescapeOverlay extends LitElement {
           </div>
         </div>
         <div class="actions">
-          <button class="primary" @click=${() => this.emit('restart')}>
+          ${s.hasNextLevel
+            ? html`
+                <button class="primary" @click=${() => this.emit('next-level')}>
+                  Next Level →
+                </button>
+              `
+            : null}
+          <button
+            class="${s.hasNextLevel ? 'secondary' : 'primary'}"
+            @click=${() => this.emit('restart')}
+          >
             Play Again
           </button>
           <button class="secondary" @click=${() => this.emit('menu')}>
-            Main Menu
+            Level Select
           </button>
         </div>
       </div>

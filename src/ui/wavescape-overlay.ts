@@ -211,8 +211,49 @@ export class WavescapeOverlay extends LitElement {
             <button class="secondary" @click=${() => this.emit('restart')}>
               Restart Level
             </button>
+            <button class="secondary" @click=${() => this.emit('open-settings')}>
+              Settings &amp; Audio
+            </button>
+            ${s.isCustomPlaytest
+              ? html`
+                  <button class="secondary" @click=${() => this.emit('back-to-editor')}>
+                    Back to Level Editor
+                  </button>
+                `
+              : null}
             <button class="secondary" @click=${() => this.emit('menu')}>
-              Level Select
+              Main Menu
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (s.isEndless) {
+      return html`
+        <div class="panel">
+          <div class="kicker">${s.levelName}</div>
+          <h2>RUN ENDED</h2>
+          <div class="stats">
+            <div class="stat">
+              <div class="stat-label">Score</div>
+              <div class="stat-val">${s.endlessScore}</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Distance</div>
+              <div class="stat-val">${s.endlessDistance}m</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Nodes</div>
+              <div class="stat-val">${s.collected}</div>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="primary" @click=${() => this.emit('restart')}>
+              Run Again
+            </button>
+            <button class="secondary" @click=${() => this.emit('menu')}>
+              Main Menu
             </button>
           </div>
         </div>
@@ -240,15 +281,21 @@ export class WavescapeOverlay extends LitElement {
           </div>
         </div>
         <div class="actions">
-          ${s.hasNextLevel
+          ${s.isCustomPlaytest
             ? html`
-                <button class="primary" @click=${() => this.emit('next-level')}>
-                  Next Level →
+                <button class="primary" @click=${() => this.emit('back-to-editor')}>
+                  Back to Level Editor
                 </button>
               `
-            : null}
+            : s.hasNextLevel
+              ? html`
+                  <button class="primary" @click=${() => this.emit('next-level')}>
+                    Next Level →
+                  </button>
+                `
+              : null}
           <button
-            class="${s.hasNextLevel ? 'secondary' : 'primary'}"
+            class="${s.hasNextLevel || s.isCustomPlaytest ? 'secondary' : 'primary'}"
             @click=${() => this.emit('restart')}
           >
             Play Again

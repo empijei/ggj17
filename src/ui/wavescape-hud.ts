@@ -269,6 +269,11 @@ export class WavescapeHud extends LitElement {
       opacity: 0.42;
     }
 
+    .meter-card.jammed {
+      border-color: rgba(255, 209, 102, 0.85);
+      box-shadow: 0 0 12px rgba(255, 209, 102, 0.28);
+    }
+
     .meter-card.focus-on {
       border-color: #57f7ff;
       box-shadow: 0 0 14px rgba(87, 247, 255, 0.3);
@@ -463,22 +468,32 @@ export class WavescapeHud extends LitElement {
         </div>
 
         <div class="progress-wrap">
-          <div class="progress-track">
-            <div
-              class="progress-fill"
-              style="width: ${Math.round(s.progress * 100)}%"
-            ></div>
-          </div>
-          <div class="progress-meta">
-            <span>${Math.round(s.progress * 100)}%</span>
-            <span>
-              ${s.focusActive
-                ? 'FOCUS SLOW-MO'
-                : s.slowMoActive
-                  ? 'RESPAWN SYNC'
-                  : `${s.elapsedSeconds.toFixed(1)}s`}
-            </span>
-          </div>
+          ${s.isEndless
+            ? html`
+                <div class="progress-meta" style="justify-content:center;gap:18px;font-size:13px;font-weight:700;">
+                  <span style="color:#57f7ff;">SCORE ${s.endlessScore}</span>
+                  <span>${s.endlessDistance}m</span>
+                  <span>${s.wave.speed.toFixed(1)}×</span>
+                </div>
+              `
+            : html`
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    style="width: ${Math.round(s.progress * 100)}%"
+                  ></div>
+                </div>
+                <div class="progress-meta">
+                  <span>${Math.round(s.progress * 100)}%</span>
+                  <span>
+                    ${s.focusActive
+                      ? 'FOCUS SLOW-MO'
+                      : s.slowMoActive
+                        ? 'RESPAWN SYNC'
+                        : `${s.elapsedSeconds.toFixed(1)}s`}
+                  </span>
+                </div>
+              `}
           ${s.activeZoneLabel
             ? html`<div class="zone-chip">${s.activeZoneLabel}</div>`
             : null}
@@ -528,29 +543,56 @@ export class WavescapeHud extends LitElement {
 
       <div class="bottom-bar">
         <div class="meters">
-          <div class="meter-card ${s.permissions.frequency ? '' : 'locked'}">
+          <div
+            class="meter-card ${s.permissions.frequency ? '' : 'locked'} ${s.lockedByZone.frequency ? 'jammed' : ''}"
+          >
             <div class="meter-head">
               <span>FREQ (A/D)</span>
-              <span>${s.wave.frequency.toFixed(2)}</span>
+              <span>
+                ${s.lockedByZone.frequency
+                  ? 'JAMMED'
+                  : s.wave.frequency.toFixed(2)}
+              </span>
             </div>
             <div class="meter-bar">
               <div class="meter-fill" style="width: ${freqPct}%"></div>
             </div>
           </div>
 
-          <div class="meter-card ${s.permissions.amplitude ? '' : 'locked'}">
+          <div
+            class="meter-card ${s.permissions.amplitude ? '' : 'locked'} ${s.lockedByZone.amplitude ? 'jammed' : ''}"
+          >
             <div class="meter-head">
               <span>AMP (W/S)</span>
               <span>
-                ${s.permissions.amplitude
-                  ? s.wave.amplitude.toFixed(2)
-                  : 'LOCKED'}
+                ${s.lockedByZone.amplitude
+                  ? 'JAMMED'
+                  : s.permissions.amplitude
+                    ? s.wave.amplitude.toFixed(2)
+                    : 'LOCKED'}
               </span>
             </div>
             <div class="meter-bar">
               <div class="meter-fill" style="width: ${ampPct}%"></div>
             </div>
           </div>
+
+          ${s.permissions.baselineShift
+            ? html`
+                <div class="meter-card">
+                  <div class="meter-head">
+                    <span>AXIS (Q/E)</span>
+                    <span>${s.wave.baselineY >= 0 ? '+' : ''}${s.wave.baselineY.toFixed(1)}</span>
+                  </div>
+                  <div class="meter-bar">
+                    <div
+                      class="meter-fill"
+                      style="width: ${Math.round(((s.wave.baselineY + 2.6) / 5.2) * 100)}%"
+                    ></div>
+                  </div>
+                </div>
+              `
+            : null}
 
           ${s.permissions.focus
             ? html`

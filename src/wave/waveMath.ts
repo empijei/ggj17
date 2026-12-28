@@ -76,7 +76,7 @@ export function evaluateCarrierWaveAt(
  */
 export function evaluateWaveAt(state: WaveState, dx: number): number {
   const theta = state.frequency * dx + state.phaseRad;
-  return state.amplitude * evaluateUnitWave(state.shape, theta);
+  return (state.baselineY ?? 0) + state.amplitude * evaluateUnitWave(state.shape, theta);
 }
 
 /**
@@ -89,8 +89,9 @@ export function evaluateEffectiveWaveAt(
   zones: readonly ModulatorZoneDef[] | undefined,
   worldTime: number,
 ): number {
+  const base = state.baselineY ?? 0;
   let y = evaluateWaveAt(state, dx);
-  if (!zones || zones.length === 0) return y;
+  if (!zones || zones.length === 0) return clamp(y, -4.75, 4.75);
 
   const worldX = state.offset + dx;
   let ampMultiplier = 1;
@@ -109,7 +110,7 @@ export function evaluateEffectiveWaveAt(
     }
   }
 
-  y = clamp(y * ampMultiplier + carrierOffset, -4.75, 4.75);
+  y = clamp(base + (y - base) * ampMultiplier + carrierOffset, -4.75, 4.75);
   return y;
 }
 

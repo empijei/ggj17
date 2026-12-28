@@ -1,13 +1,31 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, query, state } from 'lit/decorators.js';
-import type { HudSnapshot, LevelRecord, WaveShape } from '../types.ts';
-import { LEVELS } from '../levels/index.ts';
+import type {
+  EndlessRecord,
+  HudSnapshot,
+  LevelDef,
+  LevelRecord,
+  UserSettings,
+  WaveShape,
+} from '../types.ts';
+import { LEVELS, decodeCustomLevel } from '../levels/index.ts';
+import { createEndlessLevelDef } from '../levels/endlessGenerator.ts';
 import { GameEngine } from '../engine/gameEngine.ts';
-import { loadProgress, saveLevelCompletion } from '../engine/storage.ts';
+import {
+  loadEndlessRecord,
+  loadProgress,
+  loadSettings,
+  saveEndlessRun,
+  saveLevelCompletion,
+  saveSettings,
+} from '../engine/storage.ts';
 import { PixiWaveRenderer } from '../render/pixiRenderer.ts';
+import { createStarterCustomLevel } from './wavescape-editor.ts';
 import './wavescape-hud.ts';
 import './wavescape-menu.ts';
 import './wavescape-overlay.ts';
+import './wavescape-settings.ts';
+import './wavescape-editor.ts';
 
 @customElement('wavescape-app')
 export class WavescapeApp extends LitElement {
@@ -21,10 +39,19 @@ export class WavescapeApp extends LitElement {
   private selectedLevelIndex = 0;
 
   @state()
-  private assistSpeed = 1.0;
+  private settings: UserSettings = loadSettings();
 
   @state()
   private records: Record<string, LevelRecord> = loadProgress();
+
+  @state()
+  private endlessRecord: EndlessRecord = loadEndlessRecord();
+
+  @state()
+  private showSettings = false;
+
+  @state()
+  private customLevel: LevelDef = createStarterCustomLevel();
 
   private unlockAllLast = false;
   private engine = new GameEngine(LEVELS[0], LEVELS.length > 1);
@@ -53,22 +80,42 @@ export class WavescapeApp extends LitElement {
 
   override async firstUpdated(): Promise<void> {
     await this.renderer.mount(this.stageHost);
+    this.engine.applySettings(this.settings);
     this.engine.setCallbacks(
       (renderState) => this.renderer.render(renderState),
       (snapshot) => {
         this.hud = snapshot;
       },
       (result) => {
-        this.records = saveLevelCompletion(
-          result.levelId,
-          result.elapsedSeconds,
-          result.deaths,
-          result.collected,
-          result.totalCollectibles,
-        );
+        if (result.isEndless) {
+          this.endlessRecord = saveEndlessRun(
+            result.endlessDistance,
+            result.endlessScore,
+            result.dailyDate,
+          );
+        } else if (!result.levelId.startsWith('custom-')) {
+          this.records = saveLevelCompletion(
+            result.levelId,
+            result.elapsedSeconds,
+            result.deaths,
+            result.collected,
+            result.totalCollectibles,
+            result.ghostTrace,
+          );
+        }
       },
     );
     this.engine.startLoop();
+
+    // Auto-load shared custom level if present in URL hash (`#custom=...`)
+    if (window.location.hash.startsWith('#custom=')) {
+      const encoded = window.location.hash.slice('#custom='.length);
+      const decoded = decodeCustomLevel(encoded);
+      if (decoded) {
+        this.customLevel = decoded;
+        this.engine.enterEditorScreen();
+      }
+    }
   }
 
   override disconnectedCallback(): void {
@@ -86,32 +133,55 @@ export class WavescapeApp extends LitElement {
     );
   }
 
+  private onUpdateSettings(next: UserSettings): void {
+    this.settings = next;
+    saveSettings(next);
+    this.engine.applySettings(next);
+  }
+
   private onChangeSpeed(speed: number): void {
-    this.assistSpeed = speed;
-    this.engine.setAssistSpeed(speed);
+    this.onUpdateSettings({ ...this.settings, assistSpeed: speed });
   }
 
   private onStartLevel(unlockAll: boolean): void {
     this.unlockAllLast = unlockAll;
     const lvl = LEVELS[this.selectedLevelIndex];
-    this.engine.startLevel(
-      lvl,
-      this.selectedLevelIndex < LEVELS.length - 1,
+    const pbGhost = this.records[lvl.id]?.bestGhost;
+    this.engine.startLevel(lvl, {
+      hasNextLevel: this.selectedLevelIndex < LEVELS.length - 1,
       unlockAll,
-      this.assistSpeed,
-    );
+      playbackGhost: pbGhost,
+    });
+  }
+
+  private onStartEndless(daily: boolean): void {
+    const { level, seed } = createEndlessLevelDef(daily);
+    this.engine.startLevel(level, {
+      hasNextLevel: false,
+      unlockAll: true,
+      endlessSeed: seed,
+    });
+  }
+
+  private onPlaytestCustom(level: LevelDef): void {
+    this.customLevel = level;
+    this.engine.startLevel(level, {
+      hasNextLevel: false,
+      unlockAll: true,
+      isCustomPlaytest: true,
+    });
   }
 
   private onNextLevel(): void {
     if (this.selectedLevelIndex < LEVELS.length - 1) {
       this.selectedLevelIndex += 1;
       const lvl = LEVELS[this.selectedLevelIndex];
-      this.engine.startLevel(
-        lvl,
-        this.selectedLevelIndex < LEVELS.length - 1,
-        this.unlockAllLast,
-        this.assistSpeed,
-      );
+      const pbGhost = this.records[lvl.id]?.bestGhost;
+      this.engine.startLevel(lvl, {
+        hasNextLevel: this.selectedLevelIndex < LEVELS.length - 1,
+        unlockAll: this.unlockAllLast,
+        playbackGhost: pbGhost,
+      });
     } else {
       this.engine.returnToMenu();
     }
@@ -152,15 +222,19 @@ export class WavescapeApp extends LitElement {
         @pointercancel=${this.onPointerUp}
       ></div>
 
-      <wavescape-hud
-        .snapshot=${this.hud}
-        @select-shape=${(e: CustomEvent<WaveShape>) =>
-          this.engine.selectShapeFromUI(e.detail)}
-        @phase-invert=${() => this.engine.triggerPhaseInvertFromUI()}
-        @toggle-pause=${() =>
-          this.engine.setPaused(this.hud?.screen !== 'paused')}
-        @toggle-mute=${() => this.engine.toggleMute()}
-      ></wavescape-hud>
+      ${screen !== 'editor'
+        ? html`
+            <wavescape-hud
+              .snapshot=${this.hud}
+              @select-shape=${(e: CustomEvent<WaveShape>) =>
+                this.engine.selectShapeFromUI(e.detail)}
+              @phase-invert=${() => this.engine.triggerPhaseInvertFromUI()}
+              @toggle-pause=${() =>
+                this.engine.setPaused(this.hud?.screen !== 'paused')}
+              @toggle-mute=${() => this.engine.toggleMute()}
+            ></wavescape-hud>
+          `
+        : null}
 
       ${screen === 'menu'
         ? html`
@@ -168,16 +242,38 @@ export class WavescapeApp extends LitElement {
               .levels=${LEVELS}
               .selectedIndex=${this.selectedLevelIndex}
               .records=${this.records}
-              .assistSpeed=${this.assistSpeed}
+              .endlessRecord=${this.endlessRecord}
+              .assistSpeed=${this.settings.assistSpeed}
               @select-level=${(e: CustomEvent<number>) =>
                 this.onSelectLevel(e.detail)}
               @change-speed=${(e: CustomEvent<number>) =>
                 this.onChangeSpeed(e.detail)}
               @start-level=${(e: CustomEvent<{ unlockAll: boolean }>) =>
                 this.onStartLevel(e.detail.unlockAll)}
+              @start-endless=${(e: CustomEvent<{ daily: boolean }>) =>
+                this.onStartEndless(e.detail.daily)}
+              @open-editor=${() => this.engine.enterEditorScreen()}
+              @open-settings=${() => {
+                this.showSettings = true;
+              }}
             ></wavescape-menu>
           `
         : null}
+
+      ${screen === 'editor'
+        ? html`
+            <wavescape-editor
+              .level=${this.customLevel}
+              @level-change=${(e: CustomEvent<LevelDef>) => {
+                this.customLevel = e.detail;
+              }}
+              @playtest-level=${(e: CustomEvent<LevelDef>) =>
+                this.onPlaytestCustom(e.detail)}
+              @close=${() => this.engine.returnToMenu()}
+            ></wavescape-editor>
+          `
+        : null}
+
       ${screen === 'paused' || screen === 'complete'
         ? html`
             <wavescape-overlay
@@ -185,10 +281,27 @@ export class WavescapeApp extends LitElement {
               @resume=${() => this.engine.setPaused(false)}
               @restart=${() => this.engine.restartFromStart()}
               @next-level=${() => this.onNextLevel()}
+              @back-to-editor=${() => this.engine.enterEditorScreen()}
+              @open-settings=${() => {
+                this.showSettings = true;
+              }}
               @change-speed=${(e: CustomEvent<number>) =>
                 this.onChangeSpeed(e.detail)}
               @menu=${() => this.engine.returnToMenu()}
             ></wavescape-overlay>
+          `
+        : null}
+
+      ${this.showSettings
+        ? html`
+            <wavescape-settings
+              .settings=${this.settings}
+              @update-settings=${(e: CustomEvent<UserSettings>) =>
+                this.onUpdateSettings(e.detail)}
+              @close=${() => {
+                this.showSettings = false;
+              }}
+            ></wavescape-settings>
           `
         : null}
     `;

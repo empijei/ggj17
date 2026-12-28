@@ -198,6 +198,9 @@ export class ProceduralAudioEngine {
   private running = false;
   private muted = false;
   private paused = false;
+  private masterVolume = 0.72;
+  private musicVolume = 0.78;
+  private sfxVolume = 0.92;
   private bpm = 108;
   private themeId: MusicThemeId = 'dorian-calm';
   private timeScale = 1;
@@ -231,7 +234,7 @@ export class ProceduralAudioEngine {
     compressor.release.value = 0.16;
 
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.72;
+    this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
 
     this.masterFilter = ctx.createBiquadFilter();
     this.masterFilter.type = 'lowpass';
@@ -239,10 +242,10 @@ export class ProceduralAudioEngine {
     this.masterFilter.Q.value = 0.7;
 
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = 0.78;
+    this.musicBus.gain.value = this.musicVolume;
 
     this.sfxBus = ctx.createGain();
-    this.sfxBus.gain.value = 0.92;
+    this.sfxBus.gain.value = this.sfxVolume;
 
     this.delayNode = ctx.createDelay(1.0);
     this.delayNode.delayTime.value = (60 / this.bpm) * 0.75;
@@ -311,11 +314,36 @@ export class ProceduralAudioEngine {
     }
   }
 
+  setVolumes(master: number, music: number, sfx: number): void {
+    this.masterVolume = clamp(master, 0, 1);
+    this.musicVolume = clamp(music, 0, 1);
+    this.sfxVolume = clamp(sfx, 0, 1);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.masterVolume,
+        now,
+        0.04,
+      );
+    }
+    if (this.musicBus) {
+      this.musicBus.gain.setTargetAtTime(
+        this.paused ? this.musicVolume * 0.55 : this.musicVolume,
+        now,
+        0.04,
+      );
+    }
+    if (this.sfxBus) {
+      this.sfxBus.gain.setTargetAtTime(this.sfxVolume, now, 0.04);
+    }
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.ctx && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(
-        muted ? 0 : 0.72,
+        muted ? 0 : this.masterVolume,
         this.ctx.currentTime,
         0.04,
       );
@@ -335,7 +363,11 @@ export class ProceduralAudioEngine {
         now,
         0.08,
       );
-      this.musicBus.gain.setTargetAtTime(paused ? 0.45 : 0.78, now, 0.08);
+      this.musicBus.gain.setTargetAtTime(
+        paused ? this.musicVolume * 0.55 : this.musicVolume,
+        now,
+        0.08,
+      );
     }
   }
 
@@ -765,6 +797,58 @@ export class ProceduralAudioEngine {
     env.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.09);
+  }
+
+  playShatter(): void {
+    if (!this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.16, now);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(env);
+    env.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1800, now);
+      const nEnv = this.ctx.createGain();
+      nEnv.gain.setValueAtTime(0.14, now);
+      nEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      src.connect(hp);
+      hp.connect(nEnv);
+      nEnv.connect(this.sfxBus);
+      src.start(now);
+      src.stop(now + 0.17);
+    }
+  }
+
+  playSwitchTrigger(): void {
+    if (!this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    [76, 83].forEach((m, i) => {
+      if (!this.ctx || !this.sfxBus) return;
+      const t = now + i * 0.05;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(midiToHz(m), t);
+      const env = this.ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(0.15, t + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(env);
+      env.connect(this.sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
   }
 
   playPhaseGatePass(): void {

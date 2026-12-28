@@ -2,10 +2,14 @@ import type {
   ActivePowerUps,
   ControlPermissions,
   GameScreen,
+  GhostSample,
   HudSnapshot,
   LevelDef,
+  ModulatorZoneDef,
   ObstacleDef,
+  PowerUpDef,
   TutorialPromptDef,
+  UserSettings,
   WaveShape,
   WaveState,
 } from '../types.ts';
@@ -21,11 +25,15 @@ import {
 } from '../wave/waveMath.ts';
 import { InputManager } from './input.ts';
 import { ProceduralAudioEngine } from '../audio/proceduralAudio.ts';
+import { DEFAULT_SETTINGS } from './storage.ts';
+import { sampleGhostAtX, type GhostPose } from './ghost.ts';
+import { EndlessChunkGenerator } from '../levels/endlessGenerator.ts';
 
 export interface LiveObstacle extends ObstacleDef {
   currentX: number;
   currentY: number;
   passedGate?: boolean;
+  shattered?: boolean;
 }
 
 export interface LiveCollectible {
@@ -72,7 +80,11 @@ export interface RenderState {
   invulnerable: boolean;
   activePowerUps: ActivePowerUps;
   focusActive: boolean;
+  ghostPose: GhostPose | null;
   obstacles: LiveObstacle[];
+  zones: ModulatorZoneDef[];
+  powerups: PowerUpDef[];
+  triggeredSwitchIds: Set<string>;
   collectibles: LiveCollectible[];
   collectedPowerUpIds: Set<string>;
   reachedCheckpoints: Set<string>;
@@ -80,6 +92,7 @@ export interface RenderState {
   bursts: BurstParticle[];
   teleportFlashes: TeleportFlash[];
   screenShake: number;
+  reducedMotion: boolean;
   slowMoFactor: number;
   time: number;
   completeFade: number;
@@ -94,9 +107,12 @@ interface SavedCheckpoint {
 const AMP_CHANGE_SPEED = 2.6;
 const FREQ_CHANGE_BASE = 0.42;
 const FREQ_CHANGE_SCALE = 0.95;
+const BASELINE_CHANGE_SPEED = 3.0;
+const BASELINE_LIMIT = 2.6;
 const PARTICLE_COLLISION_RADIUS = 0.21;
 const COLLECTIBLE_RADIUS = 0.46;
 const POWERUP_RADIUS = 0.52;
+const SWITCH_RADIUS = 0.58;
 const GRAZE_MARGIN = 0.55;
 const WORLD_HALF_HEIGHT = 5.0;
 const RESPAWN_DELAY = 0.72;
@@ -110,21 +126,35 @@ const FIXED_DT = 1 / 120;
 export class GameEngine {
   private level: LevelDef;
   private hasNextLevel = false;
+  private isCustomPlaytest = false;
   private screen: GameScreen = 'menu';
   private wave: WaveState;
   private permissions: ControlPermissions;
   private unlockAllControls = false;
-  private assistSpeed = 1.0;
+  private settings: UserSettings = { ...DEFAULT_SETTINGS };
 
   private obstacles: LiveObstacle[] = [];
+  private zones: ModulatorZoneDef[] = [];
+  private powerups: PowerUpDef[] = [];
   private collectibles: LiveCollectible[] = [];
   private collectedPowerUpIds = new Set<string>();
+  private triggeredSwitchIds = new Set<string>();
   private reachedCheckpoints = new Set<string>();
   private triggeredActivators = new Set<string>();
   private dismissedTutorials = new Set<string>();
   private grazedObstacleIds = new Set<string>();
   private activeTutorial: TutorialPromptDef | null = null;
   private tutorialShownElapsed = 0;
+
+  // Endless mode streaming state
+  private endlessGen: EndlessChunkGenerator | null = null;
+  private endlessSeed = 0;
+  private endlessBonusScore = 0;
+
+  // Ghost replay recording & playback
+  private playbackGhost: readonly GhostSample[] | undefined;
+  private recordedGhost: GhostSample[] = [];
+  private lastGhostRecordX = -10;
 
   private savedCheckpoint: SavedCheckpoint | null = null;
   private checkpointBanner: string | null = null;
@@ -168,10 +198,15 @@ export class GameEngine {
   private onRender?: (state: RenderState) => void;
   private onLevelComplete?: (result: {
     levelId: string;
+    isEndless: boolean;
+    dailyDate?: string;
     elapsedSeconds: number;
     deaths: number;
     collected: number;
     totalCollectibles: number;
+    endlessScore: number;
+    endlessDistance: number;
+    ghostTrace: GhostSample[];
   }) => void;
 
   constructor(level: LevelDef, hasNextLevel = false) {
@@ -190,6 +225,7 @@ export class GameEngine {
       speed: level.initialWave.speed,
       offset: level.initialWave.offset ?? 0,
       phaseRad: level.initialWave.phaseRad ?? 0,
+      baselineY: level.initialWave.baselineY ?? 0,
     };
   }
 
@@ -201,6 +237,7 @@ export class GameEngine {
         shapes: [...ALL_WAVE_SHAPES],
         phaseInvert: true,
         focus: true,
+        baselineShift: true,
       };
     }
     return {
@@ -209,6 +246,7 @@ export class GameEngine {
       shapes: [...p.shapes],
       phaseInvert: Boolean(p.phaseInvert),
       focus: Boolean(p.focus),
+      baselineShift: Boolean(p.baselineShift),
     };
   }
 
@@ -218,12 +256,16 @@ export class GameEngine {
       currentX: o.x,
       currentY: o.y,
       passedGate: false,
+      shattered: false,
     }));
+    this.zones = [...(this.level.zones ?? [])];
+    this.powerups = [...(this.level.powerups ?? [])];
     this.collectibles = this.level.collectibles.map((c) => ({
       ...c,
       collected: false,
     }));
     this.collectedPowerUpIds.clear();
+    this.triggeredSwitchIds.clear();
     this.reachedCheckpoints.clear();
     this.triggeredActivators.clear();
     this.dismissedTutorials.clear();
@@ -235,6 +277,9 @@ export class GameEngine {
     this.trail = [];
     this.bursts = [];
     this.teleportFlashes = [];
+    this.recordedGhost = [];
+    this.lastGhostRecordX = -10;
+    this.endlessBonusScore = 0;
     this.particleAlive = true;
     this.respawnTimer = 0;
     this.slowMoTimer = 0;
@@ -256,30 +301,37 @@ export class GameEngine {
   setCallbacks(
     onRender: (state: RenderState) => void,
     onHudUpdate: (snapshot: HudSnapshot) => void,
-    onLevelComplete?: (result: {
-      levelId: string;
-      elapsedSeconds: number;
-      deaths: number;
-      collected: number;
-      totalCollectibles: number;
-    }) => void,
+    onLevelComplete?: GameEngine['onLevelComplete'],
   ): void {
     this.onRender = onRender;
     this.onHudUpdate = onHudUpdate;
     this.onLevelComplete = onLevelComplete;
   }
 
+  applySettings(settings: UserSettings): void {
+    this.settings = { ...settings };
+    this.audio.setVolumes(
+      settings.masterVolume,
+      settings.musicVolume,
+      settings.sfxVolume,
+    );
+    this.emitHud();
+  }
+
   setLevelPreview(level: LevelDef, hasNextLevel: boolean): void {
     this.level = level;
     this.hasNextLevel = hasNextLevel;
+    this.isCustomPlaytest = false;
+    this.endlessGen = null;
     this.wave = this.makeInitialWave(level);
     this.permissions = this.clonePermissions(level.initialPermissions);
     this.resetLevelEntities();
     this.emitHud();
   }
 
-  setAssistSpeed(speed: number): void {
-    this.assistSpeed = clamp(speed, 0.75, 1.25);
+  enterEditorScreen(): void {
+    this.screen = 'editor';
+    this.audio.setPaused(true);
     this.emitHud();
   }
 
@@ -319,35 +371,57 @@ export class GameEngine {
 
   startLevel(
     level: LevelDef = this.level,
-    hasNextLevel = this.hasNextLevel,
-    unlockAll = this.unlockAllControls,
-    assistSpeed = this.assistSpeed,
+    options?: {
+      hasNextLevel?: boolean;
+      unlockAll?: boolean;
+      playbackGhost?: readonly GhostSample[];
+      endlessSeed?: number;
+      isCustomPlaytest?: boolean;
+    },
   ): void {
     this.level = level;
-    this.hasNextLevel = hasNextLevel;
-    this.unlockAllControls = unlockAll;
-    this.assistSpeed = clamp(assistSpeed, 0.75, 1.25);
+    this.hasNextLevel = options?.hasNextLevel ?? this.hasNextLevel;
+    this.unlockAllControls = options?.unlockAll ?? this.unlockAllControls;
+    this.playbackGhost = options?.playbackGhost;
+    this.isCustomPlaytest = Boolean(options?.isCustomPlaytest);
+
     this.wave = this.makeInitialWave(this.level);
     this.permissions = this.clonePermissions(this.level.initialPermissions);
     this.resetLevelEntities();
+
+    if (level.isEndless) {
+      this.endlessSeed = options?.endlessSeed ?? Date.now();
+      this.endlessGen = new EndlessChunkGenerator(this.endlessSeed);
+      this.ensureEndlessChunksAhead();
+    } else {
+      this.endlessGen = null;
+    }
+
     this.screen = 'playing';
     this.audio.unlock();
+    this.audio.setVolumes(
+      this.settings.masterVolume,
+      this.settings.musicVolume,
+      this.settings.sfxVolume,
+    );
     this.audio.setPaused(false);
     this.audio.startMusic(this.level.bpm, this.level.musicTheme);
     this.emitHud();
   }
 
   restartFromStart(): void {
-    this.startLevel(
-      this.level,
-      this.hasNextLevel,
-      this.unlockAllControls,
-      this.assistSpeed,
-    );
+    this.startLevel(this.level, {
+      hasNextLevel: this.hasNextLevel,
+      unlockAll: this.unlockAllControls,
+      playbackGhost: this.playbackGhost,
+      endlessSeed: this.level.isEndless ? this.endlessSeed : undefined,
+      isCustomPlaytest: this.isCustomPlaytest,
+    });
   }
 
   returnToMenu(): void {
     this.screen = 'menu';
+    this.endlessGen = null;
     this.wave = this.makeInitialWave(this.level);
     this.permissions = this.clonePermissions(this.level.initialPermissions);
     this.resetLevelEntities();
@@ -378,10 +452,48 @@ export class GameEngine {
     this.input.requestPhaseInvertFromUI();
   }
 
+  private ensureEndlessChunksAhead(): void {
+    if (!this.endlessGen) return;
+    while (this.endlessGen.getCursorX() < this.wave.offset + 52) {
+      const chunk = this.endlessGen.generateNextChunk();
+      for (const o of chunk.obstacles) {
+        this.obstacles.push({
+          ...o,
+          currentX: o.x,
+          currentY: o.y,
+          passedGate: false,
+          shattered: false,
+        });
+      }
+      for (const c of chunk.collectibles) {
+        this.collectibles.push({ ...c, collected: false });
+      }
+      for (const z of chunk.zones) {
+        this.zones.push(z);
+      }
+      for (const p of chunk.powerups) {
+        this.powerups.push(p);
+      }
+    }
+
+    // Prune far-behind entities to keep memory constant over infinite runs
+    const pruneX = this.wave.offset - 24;
+    if (this.obstacles.length > 60) {
+      this.obstacles = this.obstacles.filter((o) => o.x > pruneX);
+      this.collectibles = this.collectibles.filter((c) => c.x > pruneX);
+      this.zones = this.zones.filter((z) => z.xEnd > pruneX);
+      this.powerups = this.powerups.filter((p) => p.x > pruneX);
+    }
+  }
+
   private update(realDt: number): void {
     this.worldTime += realDt;
     const frame = this.input.poll();
     this.activeInputDevice = frame.activeDevice;
+
+    if (this.screen === 'editor') {
+      return;
+    }
 
     if (frame.pausePressed) {
       if (this.screen === 'playing') {
@@ -441,7 +553,7 @@ export class GameEngine {
   }
 
   private getCurrentTimeScale(): number {
-    let scale = this.assistSpeed;
+    let scale = this.settings.assistSpeed;
     if (this.slowMoTimer > 0) {
       const t = 1 - this.slowMoTimer / SLOW_MO_DURATION;
       scale *= 0.62 + 0.38 * (t * t);
@@ -452,18 +564,37 @@ export class GameEngine {
     return scale;
   }
 
-  private getActiveZoneLabel(): string | null {
-    const zones = this.level.zones;
-    if (!zones) return null;
-    for (const z of zones) {
+  private getZoneLockState(): {
+    frequency: boolean;
+    amplitude: boolean;
+    label: string | null;
+  } {
+    let lockFreq = false;
+    let lockAmp = false;
+    let label: string | null = null;
+
+    for (const z of this.zones) {
       if (this.wave.offset >= z.xStart && this.wave.offset <= z.xEnd) {
-        if (z.label) return z.label;
-        if (z.kind === 'amplifier') return 'AMPLIFIER FIELD';
-        if (z.kind === 'dampener') return 'DAMPENER FIELD';
-        return 'INTERFERENCE ZONE';
+        if (z.kind === 'lock-freq') lockFreq = true;
+        if (z.kind === 'lock-amp') lockAmp = true;
+        label =
+          z.label ??
+          (z.kind === 'amplifier'
+            ? 'AMPLIFIER FIELD'
+            : z.kind === 'dampener'
+              ? 'DAMPENER FIELD'
+              : z.kind === 'lock-freq'
+                ? 'FREQUENCY JAMMER'
+                : z.kind === 'lock-amp'
+                  ? 'AMPLITUDE JAMMER'
+                  : 'INTERFERENCE ZONE');
       }
     }
-    return null;
+    return { frequency: lockFreq, amplitude: lockAmp, label };
+  }
+
+  private getEndlessScore(): number {
+    return Math.floor(this.wave.offset * 10 + this.endlessBonusScore);
   }
 
   private stepSimulation(
@@ -512,7 +643,6 @@ export class GameEngine {
       );
     }
 
-    // Focus / Time Dilation energy management
     if (this.permissions.focus && frame.focusHeld && this.focusEnergy > 0.04) {
       this.focusActive = true;
       this.focusEnergy = Math.max(0, this.focusEnergy - realDt * 0.32);
@@ -524,13 +654,28 @@ export class GameEngine {
       this.focusEnergy = Math.min(1, this.focusEnergy + realDt * 0.14);
     }
 
+    // In Endless mode, gently escalate speed over distance!
+    if (this.level.isEndless) {
+      this.wave.speed = Math.min(
+        5.9,
+        this.level.initialWave.speed + this.wave.offset * 0.0045,
+      );
+      this.ensureEndlessChunksAhead();
+    }
+
     const timeScale = this.getCurrentTimeScale();
     const dt = realDt * timeScale;
     this.elapsedSeconds += realDt;
 
-    // 1. Player wave controls
+    const zoneLocks = this.getZoneLockState();
+
+    // 1. Apply player wave controls (respecting Lock Fields!)
     const { limits } = this.level;
-    if (this.permissions.amplitude && Math.abs(frame.amplitudeAxis) > 0.01) {
+    if (
+      this.permissions.amplitude &&
+      !zoneLocks.amplitude &&
+      Math.abs(frame.amplitudeAxis) > 0.01
+    ) {
       this.wave.amplitude = clamp(
         this.wave.amplitude + frame.amplitudeAxis * AMP_CHANGE_SPEED * dt,
         limits.minAmplitude,
@@ -538,7 +683,11 @@ export class GameEngine {
       );
     }
 
-    if (this.permissions.frequency && Math.abs(frame.frequencyAxis) > 0.01) {
+    if (
+      this.permissions.frequency &&
+      !zoneLocks.frequency &&
+      Math.abs(frame.frequencyAxis) > 0.01
+    ) {
       const normFreq =
         (this.wave.frequency - limits.minFrequency) /
         Math.max(0.001, limits.maxFrequency - limits.minFrequency);
@@ -552,6 +701,17 @@ export class GameEngine {
     }
 
     if (
+      this.permissions.baselineShift &&
+      Math.abs(frame.baselineAxis) > 0.01
+    ) {
+      this.wave.baselineY = clamp(
+        this.wave.baselineY + frame.baselineAxis * BASELINE_CHANGE_SPEED * dt,
+        -BASELINE_LIMIT,
+        BASELINE_LIMIT,
+      );
+    }
+
+    if (
       frame.requestedShape &&
       frame.requestedShape !== this.wave.shape &&
       this.permissions.shapes.includes(frame.requestedShape)
@@ -561,7 +721,6 @@ export class GameEngine {
       this.emitHud();
     }
 
-    // 180° Phase Invert ability (flips wave vertically by π radians!)
     let didManualInvert = false;
     if (
       this.permissions.phaseInvert &&
@@ -571,14 +730,14 @@ export class GameEngine {
       const yBefore = evaluateEffectiveWaveAt(
         this.wave,
         0,
-        this.level.zones,
+        this.zones,
         this.worldTime,
       );
       this.wave.phaseRad += Math.PI;
       const yAfter = evaluateEffectiveWaveAt(
         this.wave,
         0,
-        this.level.zones,
+        this.zones,
         this.worldTime,
       );
       this.phaseInvertCooldown = PHASE_INVERT_COOLDOWN;
@@ -600,7 +759,6 @@ export class GameEngine {
       this.emitHud();
     }
 
-    // Dismiss tutorial after player demonstrates the action (or after comfortable display window)
     if (this.activeTutorial) {
       this.tutorialShownElapsed += realDt;
       const done =
@@ -614,6 +772,8 @@ export class GameEngine {
           this.wave.shape !== 'sine') ||
         (this.activeTutorial.action === 'phase-invert' && didManualInvert) ||
         (this.activeTutorial.action === 'focus' && this.focusActive) ||
+        (this.activeTutorial.action === 'baseline' &&
+          Math.abs(frame.baselineAxis) > 0.15) ||
         (this.activeTutorial.action === 'timed' &&
           this.tutorialShownElapsed > 4.5);
 
@@ -630,6 +790,7 @@ export class GameEngine {
 
     // 2. Advance moving & orbiting obstacles
     for (const obs of this.obstacles) {
+      if (obs.shattered) continue;
       if (obs.orbitRadius && obs.orbitSpeed) {
         const ang = (obs.orbitPhase ?? 0) + this.elapsedSeconds * obs.orbitSpeed;
         obs.currentX = obs.x + Math.cos(ang) * obs.orbitRadius;
@@ -643,13 +804,13 @@ export class GameEngine {
       }
     }
 
-    // 3. Advance wave offset & phase while preserving world-space stability
+    // 3. Advance wave offset & phase
     const prevOffset = this.wave.offset;
     const prevPhase = this.wave.phaseRad;
     const prevY = evaluateEffectiveWaveAt(
       this.wave,
       0,
-      this.level.zones,
+      this.zones,
       this.worldTime,
     );
 
@@ -660,9 +821,23 @@ export class GameEngine {
     const nextY = evaluateEffectiveWaveAt(
       this.wave,
       0,
-      this.level.zones,
+      this.zones,
       this.worldTime,
     );
+
+    // Record compact Ghost sample every ~0.45 world units (campaign levels)
+    if (
+      !this.level.isEndless &&
+      this.wave.offset - this.lastGhostRecordX >= 0.45
+    ) {
+      this.lastGhostRecordX = this.wave.offset;
+      this.recordedGhost.push({
+        x: Math.round(this.wave.offset * 100) / 100,
+        y: Math.round(nextY * 100) / 100,
+        s: this.wave.shape,
+      });
+    }
+
     const didTeleport =
       didManualInvert ||
       crossedWaveDiscontinuity(this.wave.shape, prevPhase, this.wave.phaseRad);
@@ -686,7 +861,7 @@ export class GameEngine {
       this.trail.push({ x: this.wave.offset, y: nextY, age: 0 });
     }
 
-    // 4. Trigger Activators BEFORE Checkpoints so checkpoints capture newly unlocked permissions
+    // 4. Activators, Tutorials, Checkpoints
     for (const act of this.level.activators) {
       if (!this.triggeredActivators.has(act.id) && this.wave.offset >= act.x) {
         this.triggeredActivators.add(act.id);
@@ -729,45 +904,69 @@ export class GameEngine {
       }
     }
 
-    // 5. Power-Up pickups
-    if (this.level.powerups) {
-      for (const pu of this.level.powerups) {
-        if (this.collectedPowerUpIds.has(pu.id)) continue;
-        if (Math.abs(pu.x - this.wave.offset) > 1.2) continue;
+    // 5. Resonance Switches (unlocks linked barriers ahead!)
+    if (this.level.switches) {
+      for (const sw of this.level.switches) {
+        if (this.triggeredSwitchIds.has(sw.id)) continue;
+        if (Math.abs(sw.x - this.wave.offset) > 1.3) continue;
+        if (sw.requiredShape && sw.requiredShape !== this.wave.shape) continue;
         if (
           circleIntersectsCircle(
             this.wave.offset,
             nextY,
             PARTICLE_COLLISION_RADIUS,
-            pu.x,
-            pu.y,
-            POWERUP_RADIUS,
+            sw.x,
+            sw.y,
+            SWITCH_RADIUS,
           )
         ) {
-          this.collectedPowerUpIds.add(pu.id);
-          this.audio.playPowerUp();
-          if (pu.kind === 'shield') {
-            this.activePowerUps.shield = true;
-            this.checkpointBanner = 'CAPACITOR SHIELD ACTIVE';
-            this.checkpointBannerTimer = 1.8;
-            this.spawnBurst(pu.x, pu.y, 0x57f7ff, 20);
-          } else if (pu.kind === 'magnet') {
-            this.activePowerUps.magnetRemaining = MAGNET_DURATION;
-            this.checkpointBanner = 'NODE MAGNET ACTIVE';
-            this.checkpointBannerTimer = 1.8;
-            this.spawnBurst(pu.x, pu.y, 0xffd166, 20);
-          } else if (pu.kind === 'ghost') {
-            this.activePowerUps.ghostRemaining = GHOST_DURATION;
-            this.checkpointBanner = 'PHASE GHOST — INTANGIBLE';
-            this.checkpointBannerTimer = 1.8;
-            this.spawnBurst(pu.x, pu.y, 0xd980ff, 20);
-          }
+          this.triggeredSwitchIds.add(sw.id);
+          this.audio.playSwitchTrigger();
+          this.spawnBurst(sw.x, sw.y, sw.accentColor ?? 0x3bf5d0, 22);
+          this.checkpointBanner = 'RESONANCE DOOR UNLOCKED';
+          this.checkpointBannerTimer = 1.6;
           this.emitHud();
         }
       }
     }
 
-    // 6. Energy Node collectibles (with Magnet attraction!)
+    // 6. Power-Up pickups
+    for (const pu of this.powerups) {
+      if (this.collectedPowerUpIds.has(pu.id)) continue;
+      if (Math.abs(pu.x - this.wave.offset) > 1.2) continue;
+      if (
+        circleIntersectsCircle(
+          this.wave.offset,
+          nextY,
+          PARTICLE_COLLISION_RADIUS,
+          pu.x,
+          pu.y,
+          POWERUP_RADIUS,
+        )
+      ) {
+        this.collectedPowerUpIds.add(pu.id);
+        this.audio.playPowerUp();
+        if (pu.kind === 'shield') {
+          this.activePowerUps.shield = true;
+          this.checkpointBanner = 'CAPACITOR SHIELD ACTIVE';
+          this.checkpointBannerTimer = 1.8;
+          this.spawnBurst(pu.x, pu.y, 0x57f7ff, 20);
+        } else if (pu.kind === 'magnet') {
+          this.activePowerUps.magnetRemaining = MAGNET_DURATION;
+          this.checkpointBanner = 'NODE MAGNET ACTIVE';
+          this.checkpointBannerTimer = 1.8;
+          this.spawnBurst(pu.x, pu.y, 0xffd166, 20);
+        } else if (pu.kind === 'ghost') {
+          this.activePowerUps.ghostRemaining = GHOST_DURATION;
+          this.checkpointBanner = 'PHASE GHOST — INTANGIBLE';
+          this.checkpointBannerTimer = 1.8;
+          this.spawnBurst(pu.x, pu.y, 0xd980ff, 20);
+        }
+        this.emitHud();
+      }
+    }
+
+    // 7. Energy Node collectibles (with Magnet attraction)
     const magnetOn = this.activePowerUps.magnetRemaining > 0;
     for (const col of this.collectibles) {
       if (col.collected) continue;
@@ -793,13 +992,14 @@ export class GameEngine {
         col.collected = true;
         this.lastPickupAt = performance.now();
         this.focusEnergy = Math.min(1, this.focusEnergy + 0.14);
+        this.endlessBonusScore += 150;
         this.audio.playPickup();
         this.spawnBurst(col.x, col.y, 0xffc857, 16);
         this.emitHud();
       }
     }
 
-    // 7. Obstacle collision + Waveform Phase Gate pass-through + Graze check
+    // 8. Obstacle collision + Phase Gates + Shatterable Barriers + Linked Doors + Graze
     const intangible =
       this.activePowerUps.ghostRemaining > 0 || this.shieldIframes > 0;
 
@@ -815,10 +1015,9 @@ export class GameEngine {
 
       if (hitObs) {
         if (this.activePowerUps.shield) {
-          // Capacitor Shield absorbs the collision cleanly!
           this.activePowerUps.shield = false;
           this.shieldIframes = SHIELD_IFRAME_DURATION;
-          this.screenShake = 0.25;
+          this.screenShake = this.settings.reducedMotion ? 0 : 0.25;
           this.audio.playShieldBreak();
           this.spawnBurst(this.wave.offset, nextY, 0x57f7ff, 26);
           this.checkpointBanner = 'SHIELD ABSORBED IMPACT';
@@ -833,24 +1032,41 @@ export class GameEngine {
       }
     }
 
-    // 8. End-of-level finish gate
-    if (this.wave.offset >= this.level.length) {
-      this.screen = 'complete';
-      this.completeFade = 0;
-      this.audio.playLevelComplete();
-      this.spawnBurst(this.wave.offset, nextY, 0xffffff, 36);
-      const collectedCount = this.collectibles.filter((c) => c.collected).length;
-      if (this.onLevelComplete) {
-        this.onLevelComplete({
-          levelId: this.level.id,
-          elapsedSeconds: this.elapsedSeconds,
-          deaths: this.deaths,
-          collected: collectedCount,
-          totalCollectibles: this.collectibles.length,
-        });
-      }
-      this.emitHud();
+    // 9. End-of-level finish gate (campaign & custom levels)
+    if (!this.level.isEndless && this.wave.offset >= this.level.length) {
+      this.finishLevelRun();
     }
+  }
+
+  private finishLevelRun(): void {
+    this.screen = 'complete';
+    this.completeFade = 0;
+    this.audio.playLevelComplete();
+    const py = evaluateEffectiveWaveAt(
+      this.wave,
+      0,
+      this.zones,
+      this.worldTime,
+    );
+    this.spawnBurst(this.wave.offset, py, 0xffffff, 36);
+    const collectedCount = this.collectibles.filter((c) => c.collected).length;
+    if (this.onLevelComplete) {
+      this.onLevelComplete({
+        levelId: this.level.id,
+        isEndless: Boolean(this.level.isEndless),
+        dailyDate: this.level.id.startsWith('daily-')
+          ? this.level.endlessSeedLabel
+          : undefined,
+        elapsedSeconds: this.elapsedSeconds,
+        deaths: this.deaths,
+        collected: collectedCount,
+        totalCollectibles: this.collectibles.length,
+        endlessScore: this.getEndlessScore(),
+        endlessDistance: Math.floor(this.wave.offset),
+        ghostTrace: this.recordedGhost,
+      });
+    }
+    this.emitHud();
   }
 
   private findSweptCollidingObstacle(
@@ -873,11 +1089,19 @@ export class GameEngine {
 
   private findCollidingObstacle(px: number, py: number): LiveObstacle | null {
     for (const obs of this.obstacles) {
+      if (obs.shattered) continue;
+      if (obs.linkedSwitchId && this.triggeredSwitchIds.has(obs.linkedSwitchId)) {
+        continue;
+      }
+
       const boundR =
         obs.kind === 'rect'
           ? Math.hypot(obs.width ?? 1, obs.height ?? 1) * 0.5
           : (obs.radius ?? 0.5);
-      if (Math.abs(obs.currentX - px) > boundR + PARTICLE_COLLISION_RADIUS + 0.15) {
+      if (
+        Math.abs(obs.currentX - px) >
+        boundR + PARTICLE_COLLISION_RADIUS + 0.15
+      ) {
         continue;
       }
 
@@ -904,14 +1128,30 @@ export class GameEngine {
 
       if (!intersects) continue;
 
-      // Waveform Phase Gate: pass safely if riding the matching waveform!
+      // Waveform Phase Gate
       if (obs.requiredShape && obs.requiredShape === this.wave.shape) {
         if (!obs.passedGate) {
           obs.passedGate = true;
           this.focusEnergy = Math.min(1, this.focusEnergy + 0.18);
+          this.endlessBonusScore += 100;
           this.audio.playPhaseGatePass();
           this.spawnBurst(px, py, obs.accentColor ?? 0x3bf5d0, 14);
         }
+        continue;
+      }
+
+      // Shatterable Barrier: breaks harmlessly if riding a sharp waveform (Saw or Square)!
+      if (
+        obs.shatterable &&
+        (this.wave.shape === 'saw' || this.wave.shape === 'square')
+      ) {
+        obs.shattered = true;
+        this.screenShake = this.settings.reducedMotion ? 0 : 0.16;
+        this.focusEnergy = Math.min(1, this.focusEnergy + 0.2);
+        this.endlessBonusScore += 120;
+        this.audio.playShatter();
+        this.spawnBurst(obs.currentX, py, 0xff9f1c, 26);
+        this.spawnBurst(obs.currentX, py, 0xffffff, 10);
         continue;
       }
 
@@ -922,7 +1162,14 @@ export class GameEngine {
 
   private checkNearMissGraze(px: number, py: number): void {
     for (const obs of this.obstacles) {
-      if (this.grazedObstacleIds.has(obs.id) || obs.requiredShape) continue;
+      if (
+        this.grazedObstacleIds.has(obs.id) ||
+        obs.requiredShape ||
+        obs.shattered ||
+        (obs.linkedSwitchId && this.triggeredSwitchIds.has(obs.linkedSwitchId))
+      ) {
+        continue;
+      }
       if (Math.abs(obs.currentX - px) > 2.5) continue;
       const dist =
         obs.kind === 'rect'
@@ -940,9 +1187,13 @@ export class GameEngine {
               Math.hypot(px - obs.currentX, py - obs.currentY) -
                 (obs.radius ?? 0.5),
             );
-      if (dist > PARTICLE_COLLISION_RADIUS && dist < PARTICLE_COLLISION_RADIUS + GRAZE_MARGIN) {
+      if (
+        dist > PARTICLE_COLLISION_RADIUS &&
+        dist < PARTICLE_COLLISION_RADIUS + GRAZE_MARGIN
+      ) {
         this.grazedObstacleIds.add(obs.id);
         this.focusEnergy = Math.min(1, this.focusEnergy + 0.12);
+        this.endlessBonusScore += 40;
         this.spawnBurst(px, py, 0x8df8ff, 6);
       }
     }
@@ -950,12 +1201,38 @@ export class GameEngine {
 
   private triggerDeath(x: number, y: number): void {
     this.particleAlive = false;
-    this.respawnTimer = RESPAWN_DELAY;
-    this.screenShake = 0.42;
+    this.screenShake = this.settings.reducedMotion ? 0 : 0.42;
     this.deaths += 1;
     this.audio.playDeath();
     this.spawnBurst(x, y, 0xff5a5f, 28);
     this.spawnBurst(x, y, 0xffffff, 14);
+
+    if (this.level.isEndless) {
+      // Endless Arcade run ends on fatal impact and saves high score!
+      this.screen = 'complete';
+      this.completeFade = 0;
+      const collectedCount = this.collectibles.filter((c) => c.collected).length;
+      if (this.onLevelComplete) {
+        this.onLevelComplete({
+          levelId: this.level.id,
+          isEndless: true,
+          dailyDate: this.level.id.startsWith('daily-')
+            ? this.level.endlessSeedLabel
+            : undefined,
+          elapsedSeconds: this.elapsedSeconds,
+          deaths: 1,
+          collected: collectedCount,
+          totalCollectibles: collectedCount,
+          endlessScore: this.getEndlessScore(),
+          endlessDistance: Math.floor(this.wave.offset),
+          ghostTrace: [],
+        });
+      }
+      this.emitHud();
+      return;
+    }
+
+    this.respawnTimer = RESPAWN_DELAY;
     this.emitHud();
   }
 
@@ -980,14 +1257,22 @@ export class GameEngine {
       obs.currentX = obs.x;
       obs.currentY = obs.y;
       obs.passedGate = false;
+      if (obs.x >= this.wave.offset - 0.5) {
+        obs.shattered = false;
+      }
     }
 
-    // Re-enable powerups ahead of the checkpoint on respawn
-    if (this.level.powerups) {
-      for (const pu of this.level.powerups) {
-        if (pu.x >= this.wave.offset - 0.5) {
-          this.collectedPowerUpIds.delete(pu.id);
+    if (this.level.switches) {
+      for (const sw of this.level.switches) {
+        if (sw.x >= this.wave.offset - 0.5) {
+          this.triggeredSwitchIds.delete(sw.id);
         }
+      }
+    }
+
+    for (const pu of this.powerups) {
+      if (pu.x >= this.wave.offset - 0.5) {
+        this.collectedPowerUpIds.delete(pu.id);
       }
     }
 
@@ -1000,7 +1285,7 @@ export class GameEngine {
     const py = evaluateEffectiveWaveAt(
       this.wave,
       0,
-      this.level.zones,
+      this.zones,
       this.worldTime,
     );
     this.spawnBurst(this.wave.offset, py, 0x45f3ff, 14);
@@ -1008,8 +1293,9 @@ export class GameEngine {
   }
 
   private spawnBurst(x: number, y: number, color: number, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+    const n = this.settings.reducedMotion ? Math.ceil(count * 0.45) : count;
+    for (let i = 0; i < n; i++) {
+      const angle = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.4;
       const spd = 1.6 + Math.random() * 5.2;
       const maxLife = 0.28 + Math.random() * 0.36;
       this.bursts.push({
@@ -1060,14 +1346,21 @@ export class GameEngine {
     const py = evaluateEffectiveWaveAt(
       this.wave,
       0,
-      this.level.zones,
+      this.zones,
       this.worldTime,
     );
     const angle = evaluateWaveSlopeAngle(
       this.wave,
-      this.level.zones,
+      this.zones,
       this.worldTime,
     );
+    const ghostPose =
+      this.settings.showGhost &&
+      this.screen === 'playing' &&
+      !this.level.isEndless
+        ? sampleGhostAtX(this.playbackGhost, this.wave.offset)
+        : null;
+
     this.onRender({
       level: this.level,
       screen: this.screen,
@@ -1079,7 +1372,11 @@ export class GameEngine {
       invulnerable: this.shieldIframes > 0,
       activePowerUps: { ...this.activePowerUps },
       focusActive: this.focusActive,
+      ghostPose,
       obstacles: this.obstacles,
+      zones: this.zones,
+      powerups: this.powerups,
+      triggeredSwitchIds: this.triggeredSwitchIds,
       collectibles: this.collectibles,
       collectedPowerUpIds: this.collectedPowerUpIds,
       reachedCheckpoints: this.reachedCheckpoints,
@@ -1087,6 +1384,7 @@ export class GameEngine {
       bursts: this.bursts,
       teleportFlashes: this.teleportFlashes,
       screenShake: this.screenShake,
+      reducedMotion: this.settings.reducedMotion,
       slowMoFactor: this.getCurrentTimeScale(),
       time: this.worldTime,
       completeFade: this.completeFade,
@@ -1096,14 +1394,21 @@ export class GameEngine {
   private emitHud(): void {
     if (!this.onHudUpdate) return;
     const collectedCount = this.collectibles.filter((c) => c.collected).length;
+    const zoneLocks = this.getZoneLockState();
     this.onHudUpdate({
       screen: this.screen,
       levelId: this.level.id,
       levelIndex: this.level.index,
       levelName: this.level.name,
       levelSubtitle: this.level.subtitle,
+      isEndless: Boolean(this.level.isEndless),
+      endlessScore: this.getEndlessScore(),
+      endlessDistance: Math.floor(this.wave.offset),
       hasNextLevel: this.hasNextLevel,
-      progress: clamp(this.wave.offset / this.level.length, 0, 1),
+      isCustomPlaytest: this.isCustomPlaytest,
+      progress: this.level.isEndless
+        ? 0
+        : clamp(this.wave.offset / this.level.length, 0, 1),
       wave: { ...this.wave },
       limits: { ...this.level.limits },
       permissions: {
@@ -1112,6 +1417,11 @@ export class GameEngine {
         shapes: [...this.permissions.shapes],
         phaseInvert: Boolean(this.permissions.phaseInvert),
         focus: Boolean(this.permissions.focus),
+        baselineShift: Boolean(this.permissions.baselineShift),
+      },
+      lockedByZone: {
+        frequency: zoneLocks.frequency,
+        amplitude: zoneLocks.amplitude,
       },
       collected: collectedCount,
       totalCollectibles: this.collectibles.length,
@@ -1122,8 +1432,8 @@ export class GameEngine {
       focusActive: this.focusActive,
       phaseInvertCooldown: this.phaseInvertCooldown,
       activePowerUps: { ...this.activePowerUps },
-      activeZoneLabel: this.getActiveZoneLabel(),
-      assistSpeed: this.assistSpeed,
+      activeZoneLabel: zoneLocks.label,
+      assistSpeed: this.settings.assistSpeed,
       muted: this.audio.isMuted(),
       activeInputDevice: this.activeInputDevice,
       activeTutorial: this.activeTutorial,

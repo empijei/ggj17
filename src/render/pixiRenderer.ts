@@ -3,6 +3,7 @@ import type {
   GradientStop,
   ModulatorZoneDef,
   PowerUpDef,
+  ResonanceSwitchDef,
   WaveShape,
 } from '../types.ts';
 import type { LiveObstacle, RenderState } from '../engine/gameEngine.ts';
@@ -12,7 +13,7 @@ import {
   evaluateEffectiveWaveAt,
 } from '../wave/waveMath.ts';
 
-const WORLD_HEIGHT = 10.0; // Y in [-5, +5]
+const WORLD_HEIGHT = 10.0;
 const PARTICLE_SCREEN_X_RATIO = 0.22;
 
 function lerpChannel(a: number, b: number, t: number): number {
@@ -143,7 +144,9 @@ export class PixiWaveRenderer {
     if (w <= 0 || h <= 0) return;
 
     const ppu = h / WORLD_HEIGHT;
-    const progress = clamp(state.wave.offset / state.level.length, 0, 1);
+    const progress = state.level.isEndless
+      ? (state.wave.offset % 240) / 240
+      : clamp(state.wave.offset / state.level.length, 0, 1);
 
     // 1. Dynamic vibrant gradient background
     const grad = sampleGradient(state.level.backgroundStops, progress);
@@ -160,14 +163,9 @@ export class PixiWaveRenderer {
     this.bgSprite.width = w;
     this.bgSprite.height = h;
 
-    const shakeX =
-      state.screenShake > 0
-        ? (Math.random() - 0.5) * state.screenShake * 18
-        : 0;
-    const shakeY =
-      state.screenShake > 0
-        ? (Math.random() - 0.5) * state.screenShake * 18
-        : 0;
+    const shakeMag = state.reducedMotion ? 0 : state.screenShake * 18;
+    const shakeX = shakeMag > 0 ? (Math.random() - 0.5) * shakeMag : 0;
+    const shakeY = shakeMag > 0 ? (Math.random() - 0.5) * shakeMag : 0;
     const particleScreenX = w * PARTICLE_SCREEN_X_RATIO + shakeX;
     const centerY = h * 0.5 + shakeY;
 
@@ -179,22 +177,24 @@ export class PixiWaveRenderer {
     const visibleRightX =
       state.wave.offset + (w - particleScreenX) / ppu + 4;
 
-    // 2. Parallax PCB background traces & centerline guide
+    // 2. Parallax PCB traces + shifted baseline guide
     this.drawParallaxCircuitBg(
       state.wave.offset,
       w,
       h,
       ppu,
       centerY,
+      toScreenY(state.wave.baselineY),
+      Math.abs(state.wave.baselineY) > 0.05,
       state.time,
     );
 
-    // 3. World elements: modulator zones, checkpoints, finish portal, obstacles, powerups, collectibles
+    // 3. World elements
     this.worldGfx.clear();
-    if (state.screen !== 'menu') {
-      if (state.level.zones) {
+    if (state.screen !== 'menu' && state.screen !== 'editor') {
+      if (state.zones.length > 0) {
         this.drawModulatorZones(
-          state.level.zones,
+          state.zones,
           toScreenX,
           toScreenY,
           h,
@@ -204,10 +204,13 @@ export class PixiWaveRenderer {
         );
       }
       this.drawCheckpoints(state, toScreenX, h, visibleLeftX, visibleRightX);
-      this.drawFinishPortal(state, toScreenX, centerY, h, ppu, visibleRightX);
+      if (!state.level.isEndless) {
+        this.drawFinishPortal(state, toScreenX, centerY, h, ppu, visibleRightX);
+      }
       this.drawObstacles(
         state.obstacles,
         state.wave.shape,
+        state.triggeredSwitchIds,
         toScreenX,
         toScreenY,
         ppu,
@@ -215,9 +218,22 @@ export class PixiWaveRenderer {
         visibleRightX,
         state.time,
       );
-      if (state.level.powerups) {
+      if (state.level.switches) {
+        this.drawSwitches(
+          state.level.switches,
+          state.obstacles,
+          state.triggeredSwitchIds,
+          toScreenX,
+          toScreenY,
+          ppu,
+          visibleLeftX,
+          visibleRightX,
+          state.time,
+        );
+      }
+      if (state.powerups.length > 0) {
         this.drawPowerUps(
-          state.level.powerups,
+          state.powerups,
           state.collectedPowerUpIds,
           toScreenX,
           toScreenY,
@@ -237,10 +253,10 @@ export class PixiWaveRenderer {
       );
     }
 
-    // 4. Glowing Wave curve + vertical teleport guide markers
+    // 4. Wave curve
     this.drawWaveCurve(state, w, ppu, particleScreenX, toScreenY);
 
-    // 5. Particle, motion trail, phase-teleport flashes, bursts, focus tint
+    // 5. Particle, Ghost, trail, teleports, bursts
     this.drawForegroundEffects(state, toScreenX, toScreenY, ppu, w, h);
   }
 
@@ -250,6 +266,8 @@ export class PixiWaveRenderer {
     h: number,
     ppu: number,
     centerY: number,
+    baselineScreenY: number,
+    baselineShifted: boolean,
     time: number,
   ): void {
     const g = this.decorGfx;
@@ -258,6 +276,14 @@ export class PixiWaveRenderer {
     g.moveTo(0, centerY)
       .lineTo(w, centerY)
       .stroke({ width: 1, color: 0xffffff, alpha: 0.08 });
+
+    if (baselineShifted) {
+      for (let x = 0; x < w; x += 22) {
+        g.moveTo(x, baselineScreenY)
+          .lineTo(x + 10, baselineScreenY)
+          .stroke({ width: 1.4, color: 0x3bf5d0, alpha: 0.32 });
+      }
+    }
 
     const tileWorld = 16;
     const parallaxOffset = offset * 0.42;
@@ -333,18 +359,18 @@ export class PixiWaveRenderer {
           ? 0xff5a5f
           : z.kind === 'dampener'
             ? 0x58a6ff
-            : 0xd980ff;
+            : z.kind === 'lock-freq' || z.kind === 'lock-amp'
+              ? 0xffd166
+              : 0xd980ff;
 
-      // Subtle translucent vertical field band
       g.rect(sx0, 0, zw, h).fill({ color, alpha: 0.11 });
       g.moveTo(sx0, 0)
         .lineTo(sx0, h)
-        .stroke({ width: 2, color, alpha: 0.42 });
+        .stroke({ width: 2, color, alpha: 0.44 });
       g.moveTo(sx1, 0)
         .lineTo(sx1, h)
-        .stroke({ width: 2, color, alpha: 0.42 });
+        .stroke({ width: 2, color, alpha: 0.44 });
 
-      // Draw translucent ambient carrier wave inside Interference Zones!
       if (z.kind === 'interference') {
         const startX = Math.max(z.xStart, leftX);
         const endX = Math.min(z.xEnd, rightX);
@@ -359,6 +385,56 @@ export class PixiWaveRenderer {
         }
         g.stroke({ width: 2.2, color: 0xe6a8ff, alpha: 0.48 });
       }
+    }
+  }
+
+  private drawSwitches(
+    switches: readonly ResonanceSwitchDef[],
+    obstacles: readonly LiveObstacle[],
+    triggeredIds: Set<string>,
+    toScreenX: (wx: number) => number,
+    toScreenY: (wy: number) => number,
+    ppu: number,
+    leftX: number,
+    rightX: number,
+    time: number,
+  ): void {
+    const g = this.worldGfx;
+    for (const sw of switches) {
+      if (sw.x < leftX - 18 || sw.x > rightX + 6) continue;
+      const sx = toScreenX(sw.x);
+      const sy = toScreenY(sw.y);
+      const active = triggeredIds.has(sw.id);
+      const color = sw.accentColor ?? 0x3bf5d0;
+
+      // Energy tether connecting switch to its linked locked door!
+      const door = obstacles.find((o) => o.linkedSwitchId === sw.id);
+      if (door) {
+        const dx = toScreenX(door.currentX);
+        const dy = toScreenY(door.currentY);
+        g.moveTo(sx, sy)
+          .lineTo(dx, dy)
+          .stroke({
+            width: active ? 1.5 : 2.2,
+            color,
+            alpha: active ? 0.16 : 0.45 + 0.2 * Math.sin(time * 6),
+          });
+      }
+
+      const r = ppu * 0.44;
+      const pulse = active ? 0.7 : 1 + 0.12 * Math.sin(time * 5.5);
+      const pts = [
+        sx,
+        sy - r * pulse,
+        sx + r * pulse,
+        sy,
+        sx,
+        sy + r * pulse,
+        sx - r * pulse,
+        sy,
+      ];
+      g.poly(pts).fill({ color, alpha: active ? 0.25 : 0.85 });
+      g.poly(pts).stroke({ width: 2.2, color: 0xffffff, alpha: active ? 0.35 : 0.95 });
     }
   }
 
@@ -466,7 +542,6 @@ export class PixiWaveRenderer {
     rh: number,
     angleDeg: number,
   ): number[] {
-    // Screen Y is flipped relative to +Y-up world, so negate angleDeg
     const rad = (-angleDeg * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -488,6 +563,7 @@ export class PixiWaveRenderer {
   private drawObstacles(
     obstacles: LiveObstacle[],
     playerShape: WaveShape,
+    triggeredSwitchIds: Set<string>,
     toScreenX: (wx: number) => number,
     toScreenY: (wy: number) => number,
     ppu: number,
@@ -498,6 +574,8 @@ export class PixiWaveRenderer {
     const g = this.worldGfx;
 
     for (const obs of obstacles) {
+      if (obs.shattered) continue;
+
       const boundR =
         obs.kind === 'rect'
           ? Math.hypot(obs.width ?? 1, obs.height ?? 1) * 0.5
@@ -506,12 +584,71 @@ export class PixiWaveRenderer {
         continue;
       }
 
-      const accent =
-        obs.requiredShape
-          ? GATE_COLOR[obs.requiredShape]
-          : (obs.accentColor ?? 0xff3b9a);
+      const accent = obs.requiredShape
+        ? GATE_COLOR[obs.requiredShape]
+        : (obs.accentColor ?? 0xff3b9a);
 
-      // Special rendering for Waveform Phase Gates (colorblind-safe with waveform icons!)
+      // Linked Resonance Door (dissolves to faint frame when unlocked!)
+      if (obs.linkedSwitchId && obs.kind === 'rect') {
+        const unlocked = triggeredSwitchIds.has(obs.linkedSwitchId);
+        const rw = (obs.width ?? 1.1) * ppu;
+        const rh = (obs.height ?? 9.4) * ppu;
+        const cx = toScreenX(obs.currentX);
+        const cy = toScreenY(obs.currentY);
+        const rx = cx - rw * 0.5;
+        const ry = cy - rh * 0.5;
+        g.roundRect(rx, ry, rw, rh, 10).fill({
+          color: unlocked ? accent : 0x0a1419,
+          alpha: unlocked ? 0.1 : 0.88,
+        });
+        g.roundRect(rx, ry, rw, rh, 10).stroke({
+          width: unlocked ? 1.5 : 3,
+          color: accent,
+          alpha: unlocked ? 0.3 : 0.95,
+        });
+        if (!unlocked) {
+          g.circle(cx, cy, Math.min(rw * 0.34, 14)).stroke({
+            width: 2.2,
+            color: accent,
+            alpha: 0.95,
+          });
+        }
+        continue;
+      }
+
+      // Shatterable Amber Barrier (cracked geometric wall — breaks on Saw / Square!)
+      if (obs.shatterable && obs.kind === 'rect') {
+        const rw = (obs.width ?? 1.15) * ppu;
+        const rh = (obs.height ?? 9.2) * ppu;
+        const cx = toScreenX(obs.currentX);
+        const cy = toScreenY(obs.currentY);
+        const rx = cx - rw * 0.5;
+        const ry = cy - rh * 0.5;
+        const sharpReady = playerShape === 'saw' || playerShape === 'square';
+
+        g.roundRect(rx, ry, rw, rh, 8).fill({
+          color: sharpReady ? 0x3b2208 : 0x1a120a,
+          alpha: 0.82,
+        });
+        g.roundRect(rx, ry, rw, rh, 8).stroke({
+          width: sharpReady ? 3 : 2.2,
+          color: 0xff9f1c,
+          alpha: sharpReady ? 1 : 0.85,
+        });
+
+        // Zigzag fracture lines down the barrier
+        const step = Math.max(36, ppu * 0.85);
+        g.moveTo(cx, ry + 12);
+        let dir = 1;
+        for (let y = ry + 12 + step; y < ry + rh - 12; y += step) {
+          g.lineTo(cx + dir * rw * 0.28, y - step * 0.45).lineTo(cx, y);
+          dir *= -1;
+        }
+        g.stroke({ width: 2, color: 0xffd166, alpha: sharpReady ? 0.95 : 0.65 });
+        continue;
+      }
+
+      // Waveform Phase Gate
       if (obs.requiredShape && obs.kind === 'rect') {
         const rw = (obs.width ?? 0.9) * ppu;
         const rh = (obs.height ?? 8) * ppu;
@@ -533,7 +670,6 @@ export class PixiWaveRenderer {
           alpha: passed ? 0.35 : matched ? 0.9 : 0.95,
         });
 
-        // Repeat clear geometric waveform glyphs vertically along the gate
         const glyphStep = Math.max(46, ppu * 1.15);
         const glyphCount = Math.max(1, Math.floor((rh - 24) / glyphStep));
         const startY = cy - ((glyphCount - 1) * glyphStep) * 0.5;
@@ -558,7 +694,6 @@ export class PixiWaveRenderer {
         const cy = toScreenY(obs.currentY);
 
         if (obs.angleDeg) {
-          // Angled / rotated geometric blade (inspired by shapes.png!)
           const haloPts = this.computeOrientedBoxPoints(
             cx,
             cy,
@@ -576,7 +711,6 @@ export class PixiWaveRenderer {
           g.poly(haloPts).fill({ color: 0x05070d, alpha: 0.28 });
           g.poly(corePts).fill({ color: 0x0a0d14, alpha: 0.96 });
           g.poly(corePts).stroke({ width: 2, color: accent, alpha: 0.8 });
-          // Center LED dot along blade
           g.circle(cx, cy, Math.min(rw, rh) * 0.22).fill({ color: accent });
           g.circle(cx, cy, Math.min(rw, rh) * 0.1).fill({ color: 0xffffff });
           continue;
@@ -647,12 +781,10 @@ export class PixiWaveRenderer {
           }
         }
       } else {
-        // Circular circuit node (inspired by Elegance.png)
         const cx = toScreenX(obs.currentX);
         const cy = toScreenY(obs.currentY);
         const r = (obs.radius ?? 0.5) * ppu;
 
-        // Subtle orbital track guide if this obstacle orbits
         if (obs.orbitRadius) {
           const ox = toScreenX(obs.x);
           const oy = toScreenY(obs.y);
@@ -706,7 +838,6 @@ export class PixiWaveRenderer {
       g.circle(sx, sy, r * 1.15).stroke({ width: 2.2, color, alpha: 0.92 });
 
       if (pu.kind === 'shield') {
-        // Hexagon shield icon
         const pts: number[] = [];
         for (let i = 0; i < 6; i++) {
           const a = (i * Math.PI) / 3 + time * 0.6;
@@ -714,7 +845,6 @@ export class PixiWaveRenderer {
         }
         g.poly(pts).fill({ color, alpha: 0.85 });
       } else if (pu.kind === 'magnet') {
-        // Diamond magnet core
         const pts = [
           sx,
           sy - r * 0.72,
@@ -727,8 +857,11 @@ export class PixiWaveRenderer {
         ];
         g.poly(pts).fill({ color, alpha: 0.9 });
       } else {
-        // Twin concentric ghost rings
-        g.circle(sx, sy, r * 0.65).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+        g.circle(sx, sy, r * 0.65).stroke({
+          width: 2,
+          color: 0xffffff,
+          alpha: 0.9,
+        });
         g.circle(sx, sy, r * 0.3).fill({ color, alpha: 0.9 });
       }
     }
@@ -792,7 +925,7 @@ export class PixiWaveRenderer {
       const wy = evaluateEffectiveWaveAt(
         state.wave,
         dx,
-        state.level.zones,
+        state.zones,
         state.time,
       );
       const sy = toScreenY(wy);
@@ -862,13 +995,25 @@ export class PixiWaveRenderer {
     const g = this.fxGfx;
     g.clear();
 
-    // Subtle cool vignette border while Focus slow-motion is active
-    if (state.focusActive) {
+    if (state.focusActive && !state.reducedMotion) {
       g.rect(0, 0, w, h).stroke({
         width: 10,
         color: 0x57f7ff,
         alpha: 0.26,
       });
+    }
+
+    // Personal-Best Ghost Electron racing alongside you!
+    if (state.ghostPose) {
+      const gx = toScreenX(state.ghostPose.x);
+      const gy = toScreenY(state.ghostPose.y);
+      const gr = ppu * 0.26;
+      g.circle(gx, gy, gr * 1.5).stroke({
+        width: 1.6,
+        color: 0x8df8ff,
+        alpha: 0.42,
+      });
+      g.circle(gx, gy, gr).fill({ color: 0x8df8ff, alpha: 0.28 });
     }
 
     for (const f of state.teleportFlashes) {
@@ -910,7 +1055,7 @@ export class PixiWaveRenderer {
         });
     }
 
-    if (state.screen !== 'menu' && state.particleAlive) {
+    if (state.screen !== 'menu' && state.screen !== 'editor' && state.particleAlive) {
       const px = toScreenX(state.particleX);
       const py = toScreenY(state.particleY);
       const r = ppu * 0.31;
@@ -931,7 +1076,6 @@ export class PixiWaveRenderer {
         alpha: 0.28,
       });
 
-      // Capacitor Shield ring
       if (state.activePowerUps.shield) {
         g.circle(px, py, r * 1.95).stroke({
           width: 2.6,
@@ -940,7 +1084,6 @@ export class PixiWaveRenderer {
         });
       }
 
-      // Magnet subtle aura
       if (state.activePowerUps.magnetRemaining > 0) {
         g.circle(px, py, r * (2.3 + 0.35 * Math.sin(state.time * 6))).stroke({
           width: 1.5,
@@ -999,7 +1142,7 @@ export class PixiWaveRenderer {
       ).fill({ color: b.color, alpha });
     }
 
-    if (state.completeFade > 0) {
+    if (state.completeFade > 0 && !state.reducedMotion) {
       g.rect(0, 0, w, h).fill({
         color: 0xffffff,
         alpha: state.completeFade * 0.22,

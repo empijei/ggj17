@@ -8,6 +8,8 @@ export async function writeDistStatic() {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#2c2459" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>WAVESCAPE</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -19,6 +21,7 @@ export async function writeDistStatic() {
 `;
   await writeFile('dist/index.html', html, 'utf8');
   await copyFile('styles.css', 'dist/styles.css');
+  await copyFile('manifest.webmanifest', 'dist/manifest.webmanifest');
 }
 
 export function getEsbuildOptions(isDev = false) {

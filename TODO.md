@@ -92,7 +92,7 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
 
 - [ ] **New Wave Controls & Player Abilities**
   - [x] **Phase Invert (180° Flip)**: Dedicated `F` key / Gamepad LB-RB (with brief cooldown & flash) to instantly invert the wave vertically.
-  - [ ] **Baseline / DC Offset Shift**: Allow shifting the wave's center axis up or down (either freely via a secondary axis/keys, or snapping between discrete "circuit rails" in specific levels).
+  - [x] **Baseline / DC Offset Shift**: Shift the wave's center axis up or down (`Q / E` or Right Stick) in advanced levels & Endless mode.
   - [x] **Time Dilation / Focus Mode** *(evolving `TimeDistortionCuzWhyNot.cs`)*: Hold `Shift` / Gamepad LT to slow down time using a rechargeable Focus meter (replenished by collecting nodes or grazing obstacles).
   - [ ] **Speed Control / Overclock** *(evolving `canChangeSpeed`)*: Optional speed-up / brake zones or player-controlled tempo shifts for risk-reward scoring.
   - [ ] **Advanced Waveforms**:
@@ -101,15 +101,15 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
     - [ ] **Harmonic Blend / Dual-Wave Mode**: Special chapters where you modulate a secondary harmonic layered onto the primary carrier wave.
 - [ ] **Interactive Obstacles & Wave-Specific Challenges**
   - [x] **Waveform Phase Gates**: Color- and icon-coded barriers that let the particle pass safely when riding the matching waveform (colorblind-safe waveform glyphs drawn on each gate).
-  - [ ] **Resonance Switches & Nodes**: Targets that require hitting them at a specific state (e.g., matching frequency band, riding a sharp Saw/Square wave to "slice" a tether, or hitting a sequence of peaks) to open gates ahead.
-  - [ ] **Fragile / Shatterable Barriers**: Obstacles that break on impact if the particle is in a high-energy state (e.g., Square/Sawtooth wave or high frequency/speed).
+  - [x] **Resonance Switches & Nodes**: Glowing diamond switches linked via energy tethers to locked barriers ahead (featured in Level 6 `OVERCLOCK`).
+  - [x] **Fragile / Shatterable Barriers**: Amber cracked barriers that shatter on impact when riding sharp waveforms (`Saw` or `Square`).
   - [ ] **Dynamic & Moving Hazards**:
     - [x] Upgraded falling/rising obstacles & vertically wrapping circuit nodes.
     - [x] Orbiting circular geometric hubs with visible orbital tracks.
     - [ ] Beat-synced pulsing laser emitters and expanding rings.
   - [ ] **Environmental Modulator Fields**:
     - [x] **Amplifier / Dampener Zones**: Regions that smoothly multiply or compress your current amplitude while inside.
-    - [ ] **Frequency Jammer / Lock Fields**: Temporarily lock one parameter (e.g., frequency locked, survive using amplitude + shape only).
+    - [x] **Frequency Jammer / Lock Fields**: Yellow caution fields that temporarily lock frequency or amplitude while inside (featured in Level 6 `OVERCLOCK`).
     - [x] **Interference Zones**: An external ambient carrier wave crosses the level; your particle rides the *sum* (superposition) of your wave and the ambient wave (featured in Level 5 `INTERFERENCE`).
     - [ ] **Phase Warp Portals**: Shift the centerline or mirror the wave vertically upon passing through.
 - [x] **Power-Ups & Collectibles** *(fulfilling `PowerUp.cs`)*
@@ -139,16 +139,16 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
     3. *Chapter 3: Modulators* (Amplifier/Dampener Zones, Lock Fields, Rail Shifting).
     4. *Chapter 4: Interference* (Carrier Wave Superposition, Resonance Switches, Moving Hazards).
     5. *Chapter 5: Overclock* (High-speed gauntlets, Time Dilation mastery, Boss/Escape sequences).
-- [ ] **Endless / Procedural Arcade Mode**
-  - [ ] Build a chunk-based procedural level generator where each obstacle chunk has verified solvable wave-parameter bounds and smooth entry/exit transitions.
-  - [ ] Escalate scroll speed and mechanic variety over distance, with combo multipliers, local high scores, and deterministic **Daily Run** seeds.
-- [ ] **Mastery, Stats & Replayability**
+- [x] **Endless / Procedural Arcade Mode**
+  - [x] Build a chunk-based procedural level generator where each obstacle chunk has verified solvable wave-parameter bounds and smooth entry/exit transitions.
+  - [x] Escalate scroll speed and mechanic variety over distance, with local high scores and deterministic **Daily Run** (`YYYY-MM-DD`) seeds.
+- [x] **Mastery, Stats & Replayability**
   - [x] Persist progress in `localStorage`: best completion time, fewest deaths, collectibles found, and rank (`C / B / A / S`).
-  - [ ] Record lightweight input/wave state logs per run to render a **Ghost Particle** of your personal best run.
-- [ ] **In-Browser Level Editor**
-  - [ ] Build a visual drag-and-drop editor to place obstacles, modulator zones, checkpoints, and collectibles along a timeline.
-  - [ ] Include an **Interactive Wave Overlay / Playtest Tool** so designers can draw/simulate a reference wave curve directly in the editor to verify a level is fair and fun.
-  - [ ] Support JSON import/export and compressed shareable URL links for community levels.
+  - [x] Record lightweight wave state logs per run to render a **Ghost Particle** of your personal best run.
+- [x] **In-Browser Level Editor**
+  - [x] Build a visual Pure Lit editor to place obstacles, power-ups, checkpoints, and collectibles along a timeline.
+  - [x] Include an **Interactive Wave Overlay / Playtest Tool** so designers can tune a reference wave curve directly in the editor to verify a level is fair and fun.
+  - [x] Support JSON import/export and shareable URL hash links (`#custom=...`) for community levels.
 
 ---
 
@@ -158,10 +158,10 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
   - [ ] Procedural parallax circuit-board backgrounds with animated traces and color transitions across level sections.
   - [ ] Crisp glow/bloom effects on the wave, electron, collectibles, and resonance switches.
   - [ ] Smooth transitions between menus, level start countdowns, and death/respawn states.
-- [ ] **Accessibility & Settings**
-  - [ ] Volume sliders (Master, Music, SFX, Synth feedback) + mute toggle.
+- [x] **Accessibility & Settings**
+  - [x] Volume sliders (Master, Music Synth, SFX) + mute toggle (`<wavescape-settings>`).
   - [x] Colorblind-safe design: always pair color coding (e.g., Waveform Gates) with clear geometric icons/patterns.
-  - [x] Assist options: adjustable global game speed (`0.75× / 1.0× / 1.25×`) and Sandbox unlock-all mode.
+  - [x] Assist options: adjustable global game speed (`0.75× / 1.0× / 1.25×`), Sandbox unlock-all mode, PB Ghost toggle, and Reduced Motion / Flash toggle.
   - [ ] Remappable keyboard controls and gamepad axis inversion options.
 - [ ] **Testing & Performance**
   - [x] Automated tests for waveform math, phase continuity, collision edge cases, modulator zones, and level schema validation (`tests/wavescape.test.ts`).
@@ -169,8 +169,8 @@ Moving beyond simple obstacle avoidance into rich wave-manipulation puzzles and 
   - [ ] Cross-browser verification (Chrome, Firefox, Safari) + desktop/tablet responsive layout testing.
 - [ ] **Build & Release**
   - [ ] Configure automated production build and deployment (GitHub Pages, Cloudflare Pages, or itch.io HTML5 embed).
-  - [ ] Add PWA manifest/service worker for optional offline play.
-  - [ ] Update root [`README.md`](./README.md) with gameplay overview, controls, screenshots/GIFs, and dev setup instructions.
+  - [x] Add PWA web manifest (`manifest.webmanifest`) for installability.
+  - [x] Update root [`README.md`](./README.md) with gameplay overview, controls, and dev setup instructions.
 
 ---
 

@@ -4,6 +4,7 @@ import { LEVEL_2_AMPLITUDE } from './level2Amplitude.ts';
 import { LEVEL_3_SHAPES } from './level3Shapes.ts';
 import { LEVEL_4_ELEGANCE } from './level4Elegance.ts';
 import { LEVEL_5_INTERFERENCE } from './level5Interference.ts';
+import { LEVEL_6_OVERCLOCK } from './level6Overclock.ts';
 
 export const LEVELS: readonly LevelDef[] = [
   LEVEL_1_FREQUENCY,
@@ -11,6 +12,7 @@ export const LEVELS: readonly LevelDef[] = [
   LEVEL_3_SHAPES,
   LEVEL_4_ELEGANCE,
   LEVEL_5_INTERFERENCE,
+  LEVEL_6_OVERCLOCK,
 ];
 
 export function getLevelById(id: string): LevelDef | undefined {
@@ -18,7 +20,7 @@ export function getLevelById(id: string): LevelDef | undefined {
 }
 
 /**
- * Basic runtime validation for level JSON/definitions (used by tests & future editor).
+ * Basic runtime validation for level JSON/definitions (used by tests & level editor).
  */
 export function validateLevelDef(level: LevelDef): string[] {
   const errors: string[] = [];
@@ -35,6 +37,7 @@ export function validateLevelDef(level: LevelDef): string[] {
     errors.push('Wave speed must be > 0');
   }
   const seenObs = new Set<string>();
+  const switchIds = new Set((level.switches ?? []).map((s) => s.id));
   for (const obs of level.obstacles) {
     if (seenObs.has(obs.id)) errors.push(`Duplicate obstacle id: ${obs.id}`);
     seenObs.add(obs.id);
@@ -43,6 +46,11 @@ export function validateLevelDef(level: LevelDef): string[] {
     }
     if (obs.kind === 'circle' && !obs.radius) {
       errors.push(`Circle obstacle ${obs.id} missing radius`);
+    }
+    if (obs.linkedSwitchId && !switchIds.has(obs.linkedSwitchId)) {
+      errors.push(
+        `Obstacle ${obs.id} links missing switch ${obs.linkedSwitchId}`,
+      );
     }
   }
   if (level.zones) {
@@ -53,4 +61,33 @@ export function validateLevelDef(level: LevelDef): string[] {
     }
   }
   return errors;
+}
+
+/**
+ * Encode a custom LevelDef into a URL-safe base64 string for shareable links (`#custom=...`).
+ */
+export function encodeCustomLevel(level: LevelDef): string {
+  const json = JSON.stringify(level);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Decode a URL-safe base64 level string back into a validated LevelDef.
+ */
+export function decodeCustomLevel(encoded: string): LevelDef | null {
+  try {
+    const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const bin = atob(padded + '='.repeat(padLen));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as LevelDef;
+    const errs = validateLevelDef(parsed);
+    return errs.length === 0 ? parsed : null;
+  } catch {
+    return null;
+  }
 }

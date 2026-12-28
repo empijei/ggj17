@@ -11,6 +11,8 @@ export interface InputFrame {
   phaseInvertPressed: boolean;
   /** Continuous Focus slow-motion hold (Shift / Gamepad LT) */
   focusHeld: boolean;
+  /** Baseline / DC offset shift axis: -1 (down / Q) to +1 (up / E) */
+  baselineAxis: number;
   /** Edge-triggered pause request */
   pausePressed: boolean;
   /** Edge-triggered quick restart request */
@@ -129,6 +131,10 @@ export class InputManager {
     let focusHeld =
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
+    let baselineAxis = 0;
+    if (this.keys.has('KeyE')) baselineAxis += 1;
+    if (this.keys.has('KeyQ')) baselineAxis -= 1;
+
     let shape = this.queuedShape;
     this.queuedShape = null;
 
@@ -183,6 +189,13 @@ export class InputManager {
         this.activeDevice = 'gamepad';
       }
 
+      // Right stick vertical shifts baseline when available
+      const ry = -(pad.axes[3] ?? 0);
+      if (Math.abs(ry) > deadzone) {
+        baselineAxis = Math.sign(ry) * ((Math.abs(ry) - deadzone) / (1 - deadzone));
+        this.activeDevice = 'gamepad';
+      }
+
       const startDown = Boolean(pad.buttons[9]?.pressed);
       if (startDown && !this.prevGamepadPause) {
         pausePressed = true;
@@ -207,6 +220,7 @@ export class InputManager {
       requestedShape: shape,
       phaseInvertPressed,
       focusHeld,
+      baselineAxis,
       pausePressed,
       restartPressed,
       activeDevice: this.activeDevice,

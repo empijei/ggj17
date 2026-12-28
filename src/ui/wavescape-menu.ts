@@ -1,6 +1,7 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { LevelDef, LevelRecord } from '../types.ts';
+import type { EndlessRecord, LevelDef, LevelRecord } from '../types.ts';
+import { getTodayDateKey } from '../levels/endlessGenerator.ts';
 
 const TITLE_LETTERS = 'WAVESCAPE'.split('');
 
@@ -18,6 +19,9 @@ export class WavescapeMenu extends LitElement {
 
   @property({ attribute: false })
   records: Record<string, LevelRecord> = {};
+
+  @property({ attribute: false })
+  endlessRecord: EndlessRecord = { bestDistance: 0, bestScore: 0 };
 
   @property({ type: Number })
   assistSpeed = 1.0;
@@ -56,23 +60,47 @@ export class WavescapeMenu extends LitElement {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
       background: radial-gradient(
         circle at 50% 45%,
         rgba(14, 18, 38, 0.3),
-        rgba(8, 10, 22, 0.8)
+        rgba(8, 10, 22, 0.82)
       );
+      overflow-y: auto;
     }
 
     .card {
-      width: min(620px, 100%);
-      padding: 30px 30px 26px;
+      width: min(640px, 100%);
+      padding: 26px 28px 22px;
       border-radius: 22px;
-      background: rgba(10, 13, 24, 0.82);
+      background: rgba(10, 13, 24, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 24px 70px rgba(0, 0, 0, 0.48);
       backdrop-filter: blur(16px);
       text-align: center;
+      position: relative;
+    }
+
+    .settings-btn {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      cursor: pointer;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f4f7fb;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .settings-btn:hover {
+      background: rgba(87, 247, 255, 0.18);
+      border-color: rgba(87, 247, 255, 0.55);
     }
 
     .eyebrow {
@@ -80,7 +108,7 @@ export class WavescapeMenu extends LitElement {
       font-weight: 700;
       letter-spacing: 0.24em;
       color: #3bf5d0;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       text-transform: uppercase;
     }
 
@@ -89,10 +117,10 @@ export class WavescapeMenu extends LitElement {
       align-items: baseline;
       justify-content: center;
       gap: 4px;
-      font-size: clamp(34px, 6.5vw, 52px);
+      font-size: clamp(32px, 6vw, 48px);
       font-weight: 800;
       letter-spacing: 0.14em;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       color: #ffffff;
       text-shadow: 0 0 26px rgba(87, 247, 255, 0.35);
     }
@@ -113,31 +141,28 @@ export class WavescapeMenu extends LitElement {
     }
 
     .tagline {
-      font-size: 13px;
-      line-height: 1.5;
+      font-size: 12.5px;
+      line-height: 1.45;
       color: rgba(242, 246, 255, 0.74);
-      margin-bottom: 18px;
+      margin-bottom: 14px;
     }
 
     .carousel-row {
       display: flex;
       align-items: stretch;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
 
     .nav-btn {
       cursor: pointer;
-      width: 38px;
+      width: 36px;
       border-radius: 12px;
       border: 1px solid rgba(255, 255, 255, 0.16);
       background: rgba(255, 255, 255, 0.06);
       color: #ffffff;
       font-size: 18px;
       font-weight: 700;
-      transition:
-        background 120ms ease,
-        border-color 120ms ease;
     }
 
     .nav-btn:hover:not(:disabled) {
@@ -153,7 +178,7 @@ export class WavescapeMenu extends LitElement {
     .level-box {
       flex: 1;
       text-align: left;
-      padding: 16px 18px;
+      padding: 14px 16px;
       border-radius: 14px;
       background: rgba(255, 255, 255, 0.05);
       border: 1px solid rgba(87, 247, 255, 0.3);
@@ -174,11 +199,11 @@ export class WavescapeMenu extends LitElement {
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
     }
 
     .level-name {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 700;
       letter-spacing: 0.12em;
       color: #ffffff;
@@ -210,30 +235,30 @@ export class WavescapeMenu extends LitElement {
     }
 
     .level-desc {
-      font-size: 12.5px;
+      font-size: 12px;
       color: rgba(242, 246, 255, 0.76);
-      line-height: 1.45;
-      margin-bottom: 10px;
+      line-height: 1.42;
+      margin-bottom: 8px;
     }
 
     .tags {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 5px;
     }
 
     .tag {
       font-size: 10px;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 6px;
       background: rgba(255, 255, 255, 0.08);
       color: rgba(242, 246, 255, 0.85);
     }
 
     .record-line {
-      margin-top: 9px;
+      margin-top: 8px;
       font-size: 11px;
       color: #9bfce7;
       letter-spacing: 0.06em;
@@ -242,34 +267,32 @@ export class WavescapeMenu extends LitElement {
     .dots {
       display: flex;
       justify-content: center;
-      gap: 8px;
-      margin-bottom: 16px;
+      gap: 7px;
+      margin-bottom: 14px;
     }
 
     .dot {
       cursor: pointer;
-      width: 28px;
+      width: 24px;
       height: 6px;
       border-radius: 999px;
       border: none;
       background: rgba(255, 255, 255, 0.18);
-      transition:
-        background 150ms ease,
-        width 150ms ease;
+      transition: background 150ms ease, width 150ms ease;
     }
 
     .dot.active {
-      width: 44px;
+      width: 40px;
       background: linear-gradient(90deg, #3bf5d0, #57f7ff);
     }
 
     .controls-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 7px 14px;
+      gap: 6px 12px;
       text-align: left;
-      margin-bottom: 16px;
-      font-size: 11.5px;
+      margin-bottom: 14px;
+      font-size: 11px;
       color: rgba(242, 246, 255, 0.8);
     }
 
@@ -285,7 +308,7 @@ export class WavescapeMenu extends LitElement {
       background: rgba(255, 255, 255, 0.12);
       border: 1px solid rgba(255, 255, 255, 0.16);
       font-weight: 700;
-      font-size: 10.5px;
+      font-size: 10px;
       color: #ffffff;
       white-space: nowrap;
     }
@@ -294,10 +317,10 @@ export class WavescapeMenu extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
-      margin-bottom: 16px;
-      padding: 10px 12px;
+      margin-bottom: 14px;
+      padding: 8px 12px;
       border-radius: 12px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.09);
@@ -348,70 +371,88 @@ export class WavescapeMenu extends LitElement {
     .play-btn {
       cursor: pointer;
       width: 100%;
-      padding: 13px 24px;
+      padding: 12px 24px;
       border: none;
       border-radius: 12px;
       background: linear-gradient(135deg, #3bf5d0, #45b8ff);
       color: #08101c;
       font-family: inherit;
-      font-size: 14.5px;
+      font-size: 14px;
       font-weight: 800;
-      letter-spacing: 0.16em;
+      letter-spacing: 0.15em;
       text-transform: uppercase;
       box-shadow: 0 10px 28px rgba(59, 245, 208, 0.3);
-      transition:
-        transform 140ms ease,
-        box-shadow 140ms ease,
-        filter 140ms ease;
+      margin-bottom: 10px;
     }
 
     .play-btn:hover {
-      transform: translateY(-2px);
       filter: brightness(1.06);
-      box-shadow: 0 14px 34px rgba(59, 245, 208, 0.42);
+      transform: translateY(-1px);
+    }
+
+    .modes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .mode-btn {
+      cursor: pointer;
+      padding: 9px 10px;
+      border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      color: #f4f7fb;
+      font-family: inherit;
+      text-align: center;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    .mode-btn:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(87, 247, 255, 0.55);
+    }
+
+    .mode-title {
+      display: block;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #ffffff;
+    }
+
+    .mode-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: 10px;
+      color: rgba(242, 246, 255, 0.62);
     }
 
     .audio-note {
       margin-top: 10px;
-      font-size: 11px;
-      color: rgba(242, 246, 255, 0.52);
-      letter-spacing: 0.05em;
+      font-size: 10.5px;
+      color: rgba(242, 246, 255, 0.5);
     }
   `;
 
+  private emit(name: string, detail?: unknown): void {
+    this.dispatchEvent(
+      new CustomEvent(name, { detail, bubbles: true, composed: true }),
+    );
+  }
+
   private selectIndex(idx: number): void {
     const clamped = Math.max(0, Math.min(this.levels.length - 1, idx));
-    this.dispatchEvent(
-      new CustomEvent<number>('select-level', {
-        detail: clamped,
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    this.emit('select-level', clamped);
   }
 
   private selectRelative(delta: number): void {
     this.selectIndex(this.selectedIndex + delta);
   }
 
-  private setSpeed(speed: number): void {
-    this.dispatchEvent(
-      new CustomEvent<number>('change-speed', {
-        detail: speed,
-        bubbles: true,
-        composed: true,
-      }),
-    );
-  }
-
   private onStart(): void {
-    this.dispatchEvent(
-      new CustomEvent<{ unlockAll: boolean }>('start-level', {
-        detail: { unlockAll: this.unlockAll },
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    this.emit('start-level', { unlockAll: this.unlockAll });
   }
 
   override render() {
@@ -423,9 +464,22 @@ export class WavescapeMenu extends LitElement {
     const stopLast = level.backgroundStops[level.backgroundStops.length - 1];
     const swatchCss = `linear-gradient(90deg, ${hexColor(stop0.topColor)}, ${hexColor(stop0.bottomColor)}, ${hexColor(stopLast.bottomColor)})`;
     const numStr = String(level.index).padStart(2, '0');
+    const todayKey = getTodayDateKey();
+    const dailySub =
+      this.endlessRecord.dailyDate === todayKey &&
+      this.endlessRecord.dailyBestScore
+        ? `Best: ${this.endlessRecord.dailyBestScore}`
+        : todayKey;
 
     return html`
       <div class="card">
+        <button
+          class="settings-btn"
+          @click=${() => this.emit('open-settings')}
+        >
+          ⚙ Settings
+        </button>
+
         <div class="eyebrow">GGJ '17 // Web Rebuild</div>
 
         <h1 class="wave-title" aria-label="WAVESCAPE">
@@ -441,8 +495,8 @@ export class WavescapeMenu extends LitElement {
         </h1>
 
         <p class="tagline">
-          Sculpt the wave—modulate frequency, amplitude, and waveform shape to
-          pilot the electron through geometric circuits.
+          Sculpt the wave—modulate frequency, amplitude, baseline, and waveform
+          shape to pilot the electron through geometric circuits.
         </p>
 
         <div class="carousel-row">
@@ -477,6 +531,7 @@ export class WavescapeMenu extends LitElement {
                   <div class="record-line">
                     BEST: ${record.bestCollected}/${record.totalCollectibles} NODES
                     • ${record.bestTime.toFixed(1)}s • ${record.fewestDeaths} HITS
+                    ${record.bestGhost ? ' • GHOST SAVED' : ''}
                   </div>
                 `
               : null}
@@ -506,16 +561,16 @@ export class WavescapeMenu extends LitElement {
 
         <div class="controls-grid">
           <div class="ctrl-item">
-            <span class="kbd">A / D</span><span>Frequency (← / →)</span>
+            <span class="kbd">A/D • W/S</span><span>Freq / Amp</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">W / S</span><span>Amplitude (↑ / ↓)</span>
+            <span class="kbd">H J K L</span><span>Sine / Tri / Saw / Sqr</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">H J K L</span><span>Sine / Tri / Saw / Square</span>
+            <span class="kbd">F / SHIFT</span><span>Invert / Focus Slow-Mo</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">F / SHIFT</span><span>Phase Invert / Focus</span>
+            <span class="kbd">Q / E</span><span>Baseline Shift (L6 / Endless)</span>
           </div>
         </div>
 
@@ -537,7 +592,7 @@ export class WavescapeMenu extends LitElement {
               (spd) => html`
                 <button
                   class="speed-pill ${Math.abs(this.assistSpeed - spd) < 0.01 ? 'active' : ''}"
-                  @click=${() => this.setSpeed(spd)}
+                  @click=${() => this.emit('change-speed', spd)}
                 >
                   ${spd}×
                 </button>
@@ -550,8 +605,38 @@ export class WavescapeMenu extends LitElement {
           Launch Level ${numStr} — ${level.name}
         </button>
 
+        <div class="modes-grid">
+          <button
+            class="mode-btn"
+            @click=${() => this.emit('start-endless', { daily: false })}
+          >
+            <span class="mode-title">∞ Endless</span>
+            <span class="mode-sub">
+              ${this.endlessRecord.bestScore > 0
+                ? `Best: ${this.endlessRecord.bestScore}`
+                : 'Procedural Arcade'}
+            </span>
+          </button>
+
+          <button
+            class="mode-btn"
+            @click=${() => this.emit('start-endless', { daily: true })}
+          >
+            <span class="mode-title">★ Daily Run</span>
+            <span class="mode-sub">${dailySub}</span>
+          </button>
+
+          <button
+            class="mode-btn"
+            @click=${() => this.emit('open-editor')}
+          >
+            <span class="mode-title">✎ Level Editor</span>
+            <span class="mode-sub">Build &amp; Share URLs</span>
+          </button>
+        </div>
+
         <div class="audio-note">
-          Procedural wave-reactive Web Audio synth • Keyboard &amp; Gamepad supported
+          Pure Lit + PixiJS + Procedural Web Audio • Keyboard, Gamepad &amp; Touch
         </div>
       </div>
     `;

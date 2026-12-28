@@ -29,6 +29,8 @@ export interface ControlPermissions {
   phaseInvert?: boolean;
   /** Allows Focus slow-motion (Shift / LT) */
   focus?: boolean;
+  /** Allows vertical baseline / DC offset shift (Q / E) */
+  baselineShift?: boolean;
 }
 
 export interface WaveState {
@@ -38,6 +40,8 @@ export interface WaveState {
   speed: number;
   offset: number;
   phaseRad: number;
+  /** Vertical baseline / DC offset in world units (default 0) */
+  baselineY: number;
 }
 
 export type ObstacleVisualStyle =
@@ -46,7 +50,9 @@ export type ObstacleVisualStyle =
   | 'circuit-node'
   | 'laser-bar'
   | 'phase-gate'
-  | 'angled-blade';
+  | 'angled-blade'
+  | 'shatter-wall'
+  | 'locked-door';
 
 export interface ObstacleDef {
   id: string;
@@ -77,9 +83,27 @@ export interface ObstacleDef {
   teleportHint?: boolean;
   /** If set, this obstacle is a Waveform Phase Gate that lets the electron pass safely when riding this waveform! */
   requiredShape?: WaveShape;
+  /** If true, shatters harmlessly on impact when riding a sharp waveform (Saw or Square)! */
+  shatterable?: boolean;
+  /** If set, this barrier opens/dissolves when the Resonance Switch with this id is triggered! */
+  linkedSwitchId?: string;
 }
 
-export type ModulatorZoneKind = 'amplifier' | 'dampener' | 'interference';
+export interface ResonanceSwitchDef {
+  id: string;
+  x: number;
+  y: number;
+  /** Optional waveform required to trigger this switch */
+  requiredShape?: WaveShape;
+  accentColor?: number;
+}
+
+export type ModulatorZoneKind =
+  | 'amplifier'
+  | 'dampener'
+  | 'interference'
+  | 'lock-freq'
+  | 'lock-amp';
 
 export interface ModulatorZoneDef {
   id: string;
@@ -120,7 +144,6 @@ export interface ActivatorDef {
   id: string;
   x: number;
   permissions: ControlPermissions;
-  /** Optional forced wave shape when entering */
   forceShape?: WaveShape;
 }
 
@@ -137,13 +160,12 @@ export interface TutorialPromptDef {
     | 'any-shape'
     | 'phase-invert'
     | 'focus'
+    | 'baseline'
     | 'timed';
 }
 
 export interface GradientStop {
-  /** Normalized progress along level [0..1] */
   t: number;
-  /** RGB hex numbers for top and bottom of background */
   topColor: number;
   bottomColor: number;
 }
@@ -159,14 +181,19 @@ export interface LevelDef {
   length: number;
   bpm: number;
   musicTheme: MusicThemeId;
-  initialWave: Omit<WaveState, 'offset' | 'phaseRad'> & {
+  /** True for Endless / Daily procedural arcade levels */
+  isEndless?: boolean;
+  endlessSeedLabel?: string;
+  initialWave: Omit<WaveState, 'offset' | 'phaseRad' | 'baselineY'> & {
     offset?: number;
     phaseRad?: number;
+    baselineY?: number;
   };
   limits: WaveLimits;
   initialPermissions: ControlPermissions;
   backgroundStops: GradientStop[];
   obstacles: ObstacleDef[];
+  switches?: ResonanceSwitchDef[];
   zones?: ModulatorZoneDef[];
   powerups?: PowerUpDef[];
   collectibles: CollectibleDef[];
@@ -175,9 +202,18 @@ export interface LevelDef {
   tutorials: TutorialPromptDef[];
 }
 
-export type GameScreen = 'menu' | 'playing' | 'paused' | 'complete';
+export type GameScreen = 'menu' | 'playing' | 'paused' | 'complete' | 'editor';
 
 export type LevelRank = 'S' | 'A' | 'B' | 'C';
+
+export interface GhostSample {
+  /** World X offset */
+  x: number;
+  /** World Y position */
+  y: number;
+  /** Shape at sample */
+  s: WaveShape;
+}
 
 export interface LevelRecord {
   completed: boolean;
@@ -186,6 +222,24 @@ export interface LevelRecord {
   fewestDeaths: number;
   bestCollected: number;
   totalCollectibles: number;
+  bestGhost?: GhostSample[];
+}
+
+export interface EndlessRecord {
+  bestDistance: number;
+  bestScore: number;
+  dailyDate?: string;
+  dailyBestScore?: number;
+  dailyBestDistance?: number;
+}
+
+export interface UserSettings {
+  masterVolume: number; // 0..1
+  musicVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  reducedMotion: boolean;
+  assistSpeed: number; // 0.75 | 1.0 | 1.25
+  showGhost: boolean;
 }
 
 export interface ActivePowerUps {
@@ -200,22 +254,27 @@ export interface HudSnapshot {
   levelIndex: number;
   levelName: string;
   levelSubtitle: string;
+  isEndless: boolean;
+  endlessScore: number;
+  endlessDistance: number;
   hasNextLevel: boolean;
+  isCustomPlaytest: boolean;
   progress: number;
   wave: WaveState;
   limits: WaveLimits;
   permissions: ControlPermissions;
+  lockedByZone: { frequency: boolean; amplitude: boolean };
   collected: number;
   totalCollectibles: number;
   deaths: number;
   elapsedSeconds: number;
   slowMoActive: boolean;
-  focusEnergy: number; // 0..1
+  focusEnergy: number;
   focusActive: boolean;
-  phaseInvertCooldown: number; // 0 = ready
+  phaseInvertCooldown: number;
   activePowerUps: ActivePowerUps;
   activeZoneLabel: string | null;
-  assistSpeed: number; // 0.75 | 1.0 | 1.25
+  assistSpeed: number;
   muted: boolean;
   activeInputDevice: 'keyboard' | 'gamepad' | 'pointer';
   activeTutorial: TutorialPromptDef | null;

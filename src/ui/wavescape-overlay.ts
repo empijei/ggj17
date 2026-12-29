@@ -29,6 +29,18 @@ export class WavescapeOverlay extends LitElement {
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
       text-align: center;
+      animation: panelPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes panelPop {
+      from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
     }
 
     .kicker {

@@ -5,6 +5,10 @@ import { LEVEL_3_SHAPES } from './level3Shapes.ts';
 import { LEVEL_4_ELEGANCE } from './level4Elegance.ts';
 import { LEVEL_5_INTERFERENCE } from './level5Interference.ts';
 import { LEVEL_6_OVERCLOCK } from './level6Overclock.ts';
+import { LEVEL_7_PULSE_WIDTH } from './level7PulseWidth.ts';
+import { LEVEL_8_RESONANCE } from './level8Resonance.ts';
+import { LEVEL_9_HARMONICS } from './level9Harmonics.ts';
+import { LEVEL_10_SINGULARITY } from './level10Singularity.ts';
 
 export const LEVELS: readonly LevelDef[] = [
   LEVEL_1_FREQUENCY,
@@ -13,6 +17,10 @@ export const LEVELS: readonly LevelDef[] = [
   LEVEL_4_ELEGANCE,
   LEVEL_5_INTERFERENCE,
   LEVEL_6_OVERCLOCK,
+  LEVEL_7_PULSE_WIDTH,
+  LEVEL_8_RESONANCE,
+  LEVEL_9_HARMONICS,
+  LEVEL_10_SINGULARITY,
 ];
 
 export function getLevelById(id: string): LevelDef | undefined {
@@ -51,6 +59,26 @@ export function validateLevelDef(level: LevelDef): string[] {
       errors.push(
         `Obstacle ${obs.id} links missing switch ${obs.linkedSwitchId}`,
       );
+    }
+    if (obs.pulseBeats !== undefined && obs.pulseBeats <= 0) {
+      errors.push(`Obstacle ${obs.id} has non-positive pulseBeats`);
+    }
+    if (
+      obs.expandMinRadius !== undefined &&
+      obs.expandMaxRadius !== undefined &&
+      obs.expandMinRadius >= obs.expandMaxRadius
+    ) {
+      errors.push(`Obstacle ${obs.id} has invalid expand radius range`);
+    }
+  }
+  if (level.portals) {
+    const seenPortals = new Set<string>();
+    for (const p of level.portals) {
+      if (seenPortals.has(p.id)) errors.push(`Duplicate portal id: ${p.id}`);
+      seenPortals.add(p.id);
+      if (p.x <= 0 || p.x >= level.length) {
+        errors.push(`Portal ${p.id} out of level bounds`);
+      }
     }
   }
   if (level.zones) {

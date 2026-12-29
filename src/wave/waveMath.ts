@@ -12,9 +12,14 @@ export function wrapAngle(rad: number): number {
 
 /**
  * Evaluate normalized waveform in [-1, +1] for a given phase angle in radians.
- * All four waveforms share period 2π and align their rising zero-crossing at θ = 0.
+ * All waveforms share period 2π and align their rising zero-crossing at θ = 0.
+ * For `pulse` (PWM), `dutyCycle` in (0.15, 0.85) controls the fraction of the cycle spent high (+1).
  */
-export function evaluateUnitWave(shape: WaveShape, theta: number): number {
+export function evaluateUnitWave(
+  shape: WaveShape,
+  theta: number,
+  dutyCycle = 0.28,
+): number {
   switch (shape) {
     case 'sine':
       return Math.sin(theta);
@@ -30,6 +35,12 @@ export function evaluateUnitWave(shape: WaveShape, theta: number): number {
 
     case 'square':
       return Math.sin(theta) >= 0 ? 1 : -1;
+
+    case 'pulse': {
+      const duty = clamp(dutyCycle, 0.15, 0.85);
+      const u = wrapAngle(theta) / TWO_PI;
+      return u < duty ? 1 : -1;
+    }
   }
 }
 
@@ -73,10 +84,19 @@ export function evaluateCarrierWaveAt(
  * Evaluate base world Y of the player's wave at relative horizontal distance `dx` from the particle.
  * At `dx === 0`, this is the particle's base Y coordinate.
  * Changing `frequency` pivots smoothly around `dx === 0` with zero vertical jump!
+ * Supports PWM `dutyCycle`, `harmonicMix` (dual-wave superposition), and `flatlineBlend` collapse.
  */
 export function evaluateWaveAt(state: WaveState, dx: number): number {
   const theta = state.frequency * dx + state.phaseRad;
-  return (state.baselineY ?? 0) + state.amplitude * evaluateUnitWave(state.shape, theta);
+  const flatScale = 1 - clamp(state.flatlineBlend ?? 0, 0, 1);
+  const baseUnit = evaluateUnitWave(state.shape, theta, state.dutyCycle ?? 0.28);
+  const harmMix = clamp(state.harmonicMix ?? 0, 0, 0.65);
+  const harmRatio = state.harmonicRatio ?? 2;
+  const combined =
+    harmMix > 0.001
+      ? (baseUnit + harmMix * Math.sin(theta * harmRatio)) / (1 + harmMix * 0.5)
+      : baseUnit;
+  return (state.baselineY ?? 0) + state.amplitude * flatScale * combined;
 }
 
 /**
@@ -122,17 +142,26 @@ export function evaluateWaveSlopeAngle(
   zones?: readonly ModulatorZoneDef[],
   worldTime = 0,
 ): number {
-  if (state.shape === 'square' && (!zones || zones.length === 0)) {
+  if ((state.flatlineBlend ?? 0) > 0.92 && (!zones || zones.length === 0)) {
+    return 0;
+  }
+  if (
+    (state.shape === 'square' || state.shape === 'pulse') &&
+    (state.harmonicMix ?? 0) < 0.01 &&
+    (!zones || zones.length === 0)
+  ) {
     return 0;
   }
   const eps = 0.03;
   const y0 = evaluateEffectiveWaveAt(state, -eps, zones, worldTime);
   const y1 = evaluateEffectiveWaveAt(state, eps, zones, worldTime);
   if (
-    (state.shape === 'saw' || state.shape === 'square') &&
+    (state.shape === 'saw' ||
+      state.shape === 'square' ||
+      state.shape === 'pulse') &&
     Math.abs(y1 - y0) > state.amplitude * 0.85
   ) {
-    return state.shape === 'square'
+    return state.shape === 'square' || state.shape === 'pulse'
       ? 0
       : Math.atan2((state.amplitude * state.frequency) / Math.PI, 1);
   }
@@ -141,7 +170,7 @@ export function evaluateWaveSlopeAngle(
 
 /**
  * Detect whether advancing phase from `prevPhaseRad` to `nextPhaseRad` crossed
- * a vertical discontinuity (phase-teleport edge) on Square or Sawtooth waveforms.
+ * a vertical discontinuity (phase-teleport edge) on Square, Pulse (PWM), or Sawtooth waveforms.
  *
  * When true, the particle teleports vertically across the edge instead of sweeping
  * through intermediate Y positions, enabling dodging obstacles in the middle of the lane!
@@ -150,6 +179,7 @@ export function crossedWaveDiscontinuity(
   shape: WaveShape,
   prevPhaseRad: number,
   nextPhaseRad: number,
+  dutyCycle = 0.28,
 ): boolean {
   if (shape === 'sine' || shape === 'triangle') {
     return false;
@@ -159,12 +189,67 @@ export function crossedWaveDiscontinuity(
     const nextHalfCycle = Math.floor(nextPhaseRad / Math.PI);
     return prevHalfCycle !== nextHalfCycle;
   }
+  if (shape === 'pulse') {
+    const duty = clamp(dutyCycle, 0.15, 0.85);
+    const prevCycle = Math.floor(prevPhaseRad / TWO_PI);
+    const nextCycle = Math.floor(nextPhaseRad / TWO_PI);
+    if (prevCycle !== nextCycle) return true;
+    const prevU = wrapAngle(prevPhaseRad) / TWO_PI;
+    const nextU = wrapAngle(nextPhaseRad) / TWO_PI;
+    return (prevU < duty) !== (nextU < duty);
+  }
   if (shape === 'saw') {
     const prevCycle = Math.floor((prevPhaseRad + Math.PI) / TWO_PI);
     const nextCycle = Math.floor((nextPhaseRad + Math.PI) / TWO_PI);
     return prevCycle !== nextCycle;
   }
   return false;
+}
+
+/**
+ * Evaluate beat-synced pulsing laser state:
+ * - 'active': beam is solid & lethal
+ * - 'telegraph': beam is charging up (visual warning right before firing)
+ * - 'off': beam is safe to cross
+ */
+export function evaluatePulseLaserState(
+  elapsedSeconds: number,
+  bpm: number,
+  pulseBeats: number,
+  pulseDuty = 0.45,
+  pulsePhase = 0,
+): { state: 'off' | 'telegraph' | 'active'; intensity: number } {
+  const beats = elapsedSeconds * (bpm / 60) + pulsePhase;
+  const period = Math.max(0.5, pulseBeats);
+  const cyclePos = (((beats % period) + period) % period) / period;
+  const duty = clamp(pulseDuty, 0.15, 0.8);
+  const telegraphWindow = Math.min(0.22, (1 - duty) * 0.55);
+
+  if (cyclePos < duty) {
+    return { state: 'active', intensity: 1 };
+  }
+  if (cyclePos >= 1 - telegraphWindow) {
+    const t = (cyclePos - (1 - telegraphWindow)) / telegraphWindow;
+    return { state: 'telegraph', intensity: clamp(t, 0, 1) };
+  }
+  return { state: 'off', intensity: 0 };
+}
+
+/**
+ * Evaluate beat-synced expanding harmonic ring radius.
+ */
+export function evaluateExpandingRadius(
+  elapsedSeconds: number,
+  bpm: number,
+  minRadius: number,
+  maxRadius: number,
+  expandBeats = 2,
+  expandPhase = 0,
+): number {
+  const beats = elapsedSeconds * (bpm / 60) + expandPhase;
+  const period = Math.max(0.5, expandBeats);
+  const wave = 0.5 - 0.5 * Math.cos((beats / period) * TWO_PI);
+  return minRadius + (maxRadius - minRadius) * wave;
 }
 
 /**

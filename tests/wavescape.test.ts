@@ -5,6 +5,8 @@ import {
   circleIntersectsOrientedRect,
   crossedWaveDiscontinuity,
   evaluateEffectiveWaveAt,
+  evaluateExpandingRadius,
+  evaluatePulseLaserState,
   evaluateUnitWave,
   evaluateWaveAt,
 } from '../src/wave/waveMath.ts';
@@ -15,17 +17,18 @@ import {
   validateLevelDef,
 } from '../src/levels/index.ts';
 import { sampleGhostAtX } from '../src/engine/ghost.ts';
+import { DEFAULT_KEY_BINDINGS, formatKeyCode } from '../src/engine/storage.ts';
 import {
   EndlessChunkGenerator,
   hashStringToSeed,
 } from '../src/levels/endlessGenerator.ts';
 import type { GhostSample, ModulatorZoneDef, WaveState } from '../src/types.ts';
 
-test('unit waveforms stay within [-1, 1] and align rising zero-crossings', () => {
-  for (const shape of ['sine', 'triangle', 'saw', 'square'] as const) {
+test('unit waveforms (including Pulse PWM) stay within [-1, 1] and align rising zero-crossings', () => {
+  for (const shape of ['sine', 'triangle', 'saw', 'square', 'pulse'] as const) {
     for (let i = 0; i < 200; i++) {
       const theta = (i / 200) * Math.PI * 6 - Math.PI * 2;
-      const v = evaluateUnitWave(shape, theta);
+      const v = evaluateUnitWave(shape, theta, 0.28);
       assert.ok(v >= -1.0001 && v <= 1.0001, `${shape} out of bounds: ${v}`);
     }
   }
@@ -34,6 +37,10 @@ test('unit waveforms stay within [-1, 1] and align rising zero-crossings', () =>
   assert.ok(Math.abs(evaluateUnitWave('saw', 0)) < 1e-6);
   assert.equal(evaluateUnitWave('square', 0.1), 1);
   assert.equal(evaluateUnitWave('square', -0.1), -1);
+  // Pulse PWM duty cycle check (25% high, 75% low)
+  assert.equal(evaluateUnitWave('pulse', 0.2, 0.25), 1);
+  assert.equal(evaluateUnitWave('pulse', Math.PI, 0.25), -1);
+  assert.equal(evaluateUnitWave('pulse', Math.PI, 0.75), 1);
 });
 
 test('changing frequency preserves particle Y at dx = 0 and respects baselineY', () => {
@@ -55,13 +62,60 @@ test('changing frequency preserves particle Y at dx = 0 and respects baselineY',
   );
 });
 
-test('square and sawtooth discontinuity detection flags phase-teleport edges', () => {
+test('square, pulse PWM, and sawtooth discontinuity detection flags phase-teleport edges', () => {
   assert.equal(crossedWaveDiscontinuity('sine', 3.0, 3.3), false);
   assert.equal(crossedWaveDiscontinuity('triangle', 3.0, 3.3), false);
   assert.equal(crossedWaveDiscontinuity('square', 3.0, 3.3), true);
   assert.equal(crossedWaveDiscontinuity('square', 1.0, 1.5), false);
   assert.equal(crossedWaveDiscontinuity('saw', 3.0, 3.3), true);
   assert.equal(crossedWaveDiscontinuity('saw', 0.1, 0.4), false);
+  // Pulse wave with 0.25 duty jumps at θ = π/2 (~1.57) and 2π
+  assert.equal(crossedWaveDiscontinuity('pulse', 1.4, 1.7, 0.25), true);
+  assert.equal(crossedWaveDiscontinuity('pulse', 2.0, 2.5, 0.25), false);
+});
+
+test('flatline beam collapse and harmonic blend modulate wave cleanly', () => {
+  const wave: WaveState = {
+    shape: 'sine',
+    amplitude: 3.0,
+    frequency: 1.0,
+    speed: 3.0,
+    offset: 10,
+    phaseRad: Math.PI / 2,
+    baselineY: 1.2,
+    flatlineBlend: 1.0,
+  };
+  assert.ok(Math.abs(evaluateWaveAt(wave, 0) - 1.2) < 1e-6);
+
+  const dual: WaveState = {
+    ...wave,
+    flatlineBlend: 0,
+    baselineY: 0,
+    phaseRad: Math.PI / 4,
+    harmonicMix: 0.5,
+    harmonicRatio: 2,
+  };
+  const single = evaluateWaveAt({ ...dual, harmonicMix: 0 }, 0);
+  const blended = evaluateWaveAt(dual, 0);
+  assert.notEqual(single, blended);
+});
+
+test('beat-synced pulsing lasers and expanding rings follow BPM timing', () => {
+  // At 120 BPM (2 beats/sec), 4-beat period = 2.0s cycle, duty 0.5 -> active [0..1s), off/telegraph [1..2s)
+  assert.equal(evaluatePulseLaserState(0.2, 120, 4, 0.5, 0).state, 'active');
+  assert.equal(evaluatePulseLaserState(1.2, 120, 4, 0.5, 0).state, 'off');
+  assert.equal(evaluatePulseLaserState(1.9, 120, 4, 0.5, 0).state, 'telegraph');
+
+  const rMin = evaluateExpandingRadius(0, 120, 0.8, 2.0, 4, 0);
+  const rMax = evaluateExpandingRadius(1.0, 120, 0.8, 2.0, 4, 0);
+  assert.ok(Math.abs(rMin - 0.8) < 1e-6);
+  assert.ok(Math.abs(rMax - 2.0) < 1e-6);
+});
+
+test('key binding defaults and human-readable key labels work', () => {
+  assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.shapePulse), ';');
+  assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.flatline), 'C');
+  assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.focus), 'SHIFT');
 });
 
 test('oriented rectangle (OBB) and circle collision accuracy', () => {
@@ -147,8 +201,8 @@ test('custom level URL codec round-trips cleanly', () => {
   assert.equal(decodeCustomLevel('not-valid-base64!!!'), null);
 });
 
-test('all 6 built-in levels pass schema validation', () => {
-  assert.equal(LEVELS.length, 6);
+test('all 10 built-in campaign levels pass schema validation', () => {
+  assert.equal(LEVELS.length, 10);
   for (const level of LEVELS) {
     const errors = validateLevelDef(level);
     assert.deepEqual(

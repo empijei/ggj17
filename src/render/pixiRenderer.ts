@@ -2,6 +2,7 @@ import { Application, Graphics, Sprite, Texture } from 'pixi.js';
 import type {
   GradientStop,
   ModulatorZoneDef,
+  PhasePortalDef,
   PowerUpDef,
   ResonanceSwitchDef,
   WaveShape,
@@ -67,6 +68,7 @@ const SHAPE_TINT: Record<WaveShape, number> = {
   triangle: 0x8df8ff,
   saw: 0xffd166,
   square: 0x57f7ff,
+  pulse: 0xff6bd6,
 };
 
 const GATE_COLOR: Record<WaveShape, number> = {
@@ -74,6 +76,7 @@ const GATE_COLOR: Record<WaveShape, number> = {
   triangle: 0x3bf5d0,
   saw: 0xffb020,
   square: 0xd980ff,
+  pulse: 0xff5ec4,
 };
 
 export class PixiWaveRenderer {
@@ -204,6 +207,20 @@ export class PixiWaveRenderer {
         );
       }
       this.drawCheckpoints(state, toScreenX, h, visibleLeftX, visibleRightX);
+      if (state.level.portals && state.level.portals.length > 0) {
+        this.drawPortals(
+          state.level.portals,
+          state.triggeredPortalIds,
+          toScreenX,
+          toScreenY,
+          centerY,
+          h,
+          ppu,
+          visibleLeftX,
+          visibleRightX,
+          state.time,
+        );
+      }
       if (!state.level.isEndless) {
         this.drawFinishPortal(state, toScreenX, centerY, h, ppu, visibleRightX);
       }
@@ -285,6 +302,30 @@ export class PixiWaveRenderer {
       }
     }
 
+    // Deep far-parallax circuit grid (0.18x speed)
+    const farTile = 22;
+    const farOffset = offset * 0.18;
+    const farFirst = Math.floor(farOffset / farTile) - 1;
+    const farCount = Math.ceil(w / (farTile * ppu)) + 3;
+    for (let i = 0; i < farCount; i++) {
+      const idx = farFirst + i;
+      const fx = (idx * farTile - farOffset) * ppu;
+      g.moveTo(fx, 0)
+        .lineTo(fx, h)
+        .stroke({ width: 1, color: 0xffffff, alpha: 0.035 });
+      const busY = (((idx * 37) % 5) + 1) * (h / 6);
+      const busW = farTile * ppu * 0.65;
+      g.moveTo(fx, busY)
+        .lineTo(fx + busW, busY)
+        .lineTo(fx + busW + ppu * 0.6, busY + (idx % 2 === 0 ? ppu * 0.6 : -ppu * 0.6))
+        .stroke({ width: 1.5, color: 0x57f7ff, alpha: 0.055 });
+      // Traveling signal pulse gliding along the deep PCB bus!
+      const pulseT = (time * 0.35 + ((idx * 0.29) % 1) + 1) % 1;
+      const pulseX = fx + busW * pulseT;
+      g.circle(pulseX, busY, 3.2).fill({ color: 0x57f7ff, alpha: 0.18 });
+      g.circle(pulseX, busY, 7.5).fill({ color: 0x57f7ff, alpha: 0.06 });
+    }
+
     const tileWorld = 16;
     const parallaxOffset = offset * 0.42;
     const firstTile = Math.floor(parallaxOffset / tileWorld) - 1;
@@ -315,6 +356,14 @@ export class PixiWaveRenderer {
         alpha: 0.075,
         cap: 'round',
         join: 'round',
+      });
+
+      // Animated current spark riding vertically down the mid-layer PCB coil
+      const sparkPhase = (time * 0.7 + idx * 0.37) % 1;
+      const sparkY = coilTop + sparkPhase * stepH * 5;
+      g.circle(coilX + coilW * 0.5, sparkY, 3.5).fill({
+        color: 0x3bf5d0,
+        alpha: 0.16,
       });
 
       const dotX = baseX + tileWorld * ppu * 0.68;
@@ -361,7 +410,11 @@ export class PixiWaveRenderer {
             ? 0x58a6ff
             : z.kind === 'lock-freq' || z.kind === 'lock-amp'
               ? 0xffd166
-              : 0xd980ff;
+              : z.kind === 'boost'
+                ? 0x3bf5d0
+                : z.kind === 'brake'
+                  ? 0x6ba8ff
+                  : 0xd980ff;
 
       g.rect(sx0, 0, zw, h).fill({ color, alpha: 0.11 });
       g.moveTo(sx0, 0)
@@ -370,6 +423,21 @@ export class PixiWaveRenderer {
       g.moveTo(sx1, 0)
         .lineTo(sx1, h)
         .stroke({ width: 2, color, alpha: 0.44 });
+
+      // Animated directional speed chevrons inside Boost / Brake zones
+      if (z.kind === 'boost' || z.kind === 'brake') {
+        const dir = z.kind === 'boost' ? 1 : -1;
+        const stepPx = 56;
+        const shift = ((time * (dir > 0 ? 75 : -35)) % stepPx + stepPx) % stepPx;
+        for (let cx = sx0 + shift; cx < sx1 - 14; cx += stepPx) {
+          for (const rowY of [h * 0.22, h * 0.78]) {
+            g.moveTo(cx - 8 * dir, rowY - 11)
+              .lineTo(cx + 6 * dir, rowY)
+              .lineTo(cx - 8 * dir, rowY + 11)
+              .stroke({ width: 2.2, color, alpha: 0.34, cap: 'round', join: 'round' });
+          }
+        }
+      }
 
       if (z.kind === 'interference') {
         const startX = Math.max(z.xStart, leftX);
@@ -423,6 +491,11 @@ export class PixiWaveRenderer {
 
       const r = ppu * 0.44;
       const pulse = active ? 0.7 : 1 + 0.12 * Math.sin(time * 5.5);
+      // Crisp bloom halo on active resonance switches
+      if (!active) {
+        g.circle(sx, sy, r * 1.9 * pulse).fill({ color, alpha: 0.14 });
+        g.circle(sx, sy, r * 1.3 * pulse).fill({ color, alpha: 0.22 });
+      }
       const pts = [
         sx,
         sy - r * pulse,
@@ -435,6 +508,87 @@ export class PixiWaveRenderer {
       ];
       g.poly(pts).fill({ color, alpha: active ? 0.25 : 0.85 });
       g.poly(pts).stroke({ width: 2.2, color: 0xffffff, alpha: active ? 0.35 : 0.95 });
+    }
+  }
+
+  private drawPortals(
+    portals: readonly PhasePortalDef[],
+    triggeredIds: Set<string>,
+    toScreenX: (wx: number) => number,
+    toScreenY: (wy: number) => number,
+    centerY: number,
+    h: number,
+    ppu: number,
+    leftX: number,
+    rightX: number,
+    time: number,
+  ): void {
+    const g = this.worldGfx;
+    for (const p of portals) {
+      if (p.x < leftX - 2 || p.x > rightX + 2) continue;
+      const sx = toScreenX(p.x);
+      const passed = triggeredIds.has(p.id);
+      const color =
+        p.accentColor ??
+        (p.kind === 'mirror'
+          ? 0xd980ff
+          : p.kind === 'shift-baseline'
+            ? 0x3bf5d0
+            : 0xff6bd6);
+      const pulse = 0.85 + 0.15 * Math.sin(time * 6 + p.x);
+      const alphaScale = passed ? 0.35 : 1;
+
+      // Glowing vertical warp ribbon
+      g.rect(sx - ppu * 0.32, 0, ppu * 0.64, h).fill({
+        color,
+        alpha: 0.11 * pulse * alphaScale,
+      });
+      g.moveTo(sx, 0)
+        .lineTo(sx, h)
+        .stroke({ width: 3, color, alpha: 0.72 * alphaScale });
+      g.moveTo(sx, 0)
+        .lineTo(sx, h)
+        .stroke({ width: 1.2, color: 0xffffff, alpha: 0.85 * alphaScale });
+
+      const cy =
+        p.kind === 'shift-baseline' && p.targetBaselineY !== undefined
+          ? toScreenY(p.targetBaselineY)
+          : centerY;
+      const ringR = ppu * 0.62 * pulse;
+      g.circle(sx, cy, ringR * 1.45).fill({ color, alpha: 0.14 * alphaScale });
+      g.circle(sx, cy, ringR).stroke({
+        width: 2.5,
+        color,
+        alpha: 0.92 * alphaScale,
+      });
+
+      if (p.kind === 'mirror') {
+        // Vertical flip arrows
+        g.moveTo(sx, cy - ringR * 0.5)
+          .lineTo(sx, cy + ringR * 0.5)
+          .moveTo(sx - 6, cy - ringR * 0.25)
+          .lineTo(sx, cy - ringR * 0.5)
+          .lineTo(sx + 6, cy - ringR * 0.25)
+          .moveTo(sx - 6, cy + ringR * 0.25)
+          .lineTo(sx, cy + ringR * 0.5)
+          .lineTo(sx + 6, cy + ringR * 0.25)
+          .stroke({ width: 2.2, color: 0xffffff, alpha: 0.95 * alphaScale });
+      } else if (p.kind === 'shift-baseline') {
+        g.circle(sx, cy, ringR * 0.35).fill({
+          color: 0xffffff,
+          alpha: 0.9 * alphaScale,
+        });
+      } else if (p.targetShape) {
+        this.drawWaveformGlyph(
+          g,
+          p.targetShape,
+          sx,
+          cy,
+          ringR * 1.2,
+          0xffffff,
+          0.95 * alphaScale,
+        );
+      }
     }
   }
 
@@ -524,6 +678,14 @@ export class PixiWaveRenderer {
         .lineTo(cx, cy - hh)
         .lineTo(cx, cy + hh)
         .lineTo(cx + hw, cy - hh);
+    } else if (shape === 'pulse') {
+      g.moveTo(cx - hw, cy + hh)
+        .lineTo(cx - hw, cy - hh)
+        .lineTo(cx - hw * 0.35, cy - hh)
+        .lineTo(cx - hw * 0.35, cy + hh)
+        .lineTo(cx + hw * 0.45, cy + hh)
+        .lineTo(cx + hw * 0.45, cy - hh)
+        .lineTo(cx + hw, cy - hh);
     } else {
       g.moveTo(cx - hw, cy + hh)
         .lineTo(cx - hw, cy - hh)
@@ -576,10 +738,11 @@ export class PixiWaveRenderer {
     for (const obs of obstacles) {
       if (obs.shattered) continue;
 
+      const activeRadius = obs.currentRadius ?? obs.radius ?? 0.5;
       const boundR =
         obs.kind === 'rect'
           ? Math.hypot(obs.width ?? 1, obs.height ?? 1) * 0.5
-          : (obs.radius ?? 0.5);
+          : Math.max(activeRadius, obs.expandMaxRadius ?? activeRadius);
       if (obs.currentX + boundR < leftX || obs.currentX - boundR > rightX) {
         continue;
       }
@@ -587,6 +750,66 @@ export class PixiWaveRenderer {
       const accent = obs.requiredShape
         ? GATE_COLOR[obs.requiredShape]
         : (obs.accentColor ?? 0xff3b9a);
+
+      // Beat-synced Pulsing Laser Emitter (off / telegraph / active!)
+      if (obs.pulseBeats && obs.kind === 'rect') {
+        const rw = (obs.width ?? 0.75) * ppu;
+        const rh = (obs.height ?? 8.0) * ppu;
+        const cx = toScreenX(obs.currentX);
+        const cy = toScreenY(obs.currentY);
+        const rx = cx - rw * 0.5;
+        const ry = cy - rh * 0.5;
+        const pState = obs.pulseState ?? 'active';
+        const pInt = obs.pulseIntensity ?? 1;
+
+        // Emitter caps at both ends
+        const capR = Math.max(8, Math.min(rw, rh) * 0.55);
+        const isVert = rh >= rw;
+        if (isVert) {
+          g.circle(cx, ry, capR).fill({ color: 0x0b0f1c });
+          g.circle(cx, ry, capR).stroke({ width: 2.2, color: accent, alpha: 0.9 });
+          g.circle(cx, ry + rh, capR).fill({ color: 0x0b0f1c });
+          g.circle(cx, ry + rh, capR).stroke({ width: 2.2, color: accent, alpha: 0.9 });
+        } else {
+          g.circle(rx, cy, capR).fill({ color: 0x0b0f1c });
+          g.circle(rx, cy, capR).stroke({ width: 2.2, color: accent, alpha: 0.9 });
+          g.circle(rx + rw, cy, capR).fill({ color: 0x0b0f1c });
+          g.circle(rx + rw, cy, capR).stroke({ width: 2.2, color: accent, alpha: 0.9 });
+        }
+
+        if (pState === 'active') {
+          g.roundRect(rx - 8, ry - 8, rw + 16, rh + 16, 12).fill({
+            color: accent,
+            alpha: 0.24,
+          });
+          g.roundRect(rx, ry, rw, rh, 6).fill({ color: accent, alpha: 0.92 });
+          g.roundRect(
+            rx + rw * 0.24,
+            ry + rh * 0.04,
+            rw * 0.52,
+            rh * 0.92,
+            4,
+          ).fill({ color: 0xffffff, alpha: 0.9 });
+        } else if (pState === 'telegraph') {
+          g.roundRect(rx, ry, rw, rh, 6).fill({
+            color: accent,
+            alpha: 0.08 + pInt * 0.22,
+          });
+          g.roundRect(rx, ry, rw, rh, 6).stroke({
+            width: 1.5 + pInt * 2,
+            color: accent,
+            alpha: 0.4 + pInt * 0.55,
+          });
+        } else {
+          // Safe off-beat guide line
+          g.roundRect(rx, ry, rw, rh, 6).stroke({
+            width: 1.2,
+            color: accent,
+            alpha: 0.22,
+          });
+        }
+        continue;
+      }
 
       // Linked Resonance Door (dissolves to faint frame when unlocked!)
       if (obs.linkedSwitchId && obs.kind === 'rect') {
@@ -624,7 +847,10 @@ export class PixiWaveRenderer {
         const cy = toScreenY(obs.currentY);
         const rx = cx - rw * 0.5;
         const ry = cy - rh * 0.5;
-        const sharpReady = playerShape === 'saw' || playerShape === 'square';
+        const sharpReady =
+          playerShape === 'saw' ||
+          playerShape === 'square' ||
+          playerShape === 'pulse';
 
         g.roundRect(rx, ry, rw, rh, 8).fill({
           color: sharpReady ? 0x3b2208 : 0x1a120a,
@@ -783,7 +1009,7 @@ export class PixiWaveRenderer {
       } else {
         const cx = toScreenX(obs.currentX);
         const cy = toScreenY(obs.currentY);
-        const r = (obs.radius ?? 0.5) * ppu;
+        const r = activeRadius * ppu;
 
         if (obs.orbitRadius) {
           const ox = toScreenX(obs.x);
@@ -795,9 +1021,20 @@ export class PixiWaveRenderer {
           });
         }
 
+        // Expanding Harmonic Ring: show outer max-radius telegraph ring + glowing pulse wave
+        if (obs.expandMaxRadius !== undefined) {
+          const maxR = obs.expandMaxRadius * ppu;
+          g.circle(cx, cy, maxR).stroke({
+            width: 1.4,
+            color: accent,
+            alpha: 0.24,
+          });
+          g.circle(cx, cy, r + ppu * 0.3).fill({ color: accent, alpha: 0.14 });
+        }
+
         g.circle(cx, cy, r + ppu * 0.18).fill({ color: 0x05070d, alpha: 0.3 });
         g.circle(cx, cy, r).fill({ color: 0x0a0d14, alpha: 0.96 });
-        g.circle(cx, cy, r).stroke({ width: 2.2, color: accent, alpha: 0.85 });
+        g.circle(cx, cy, r).stroke({ width: 2.4, color: accent, alpha: 0.88 });
         g.circle(cx, cy, r * 0.45).stroke({
           width: 2,
           color: 0xffffff,
@@ -911,7 +1148,9 @@ export class PixiWaveRenderer {
     const g = this.waveGfx;
     g.clear();
 
-    const waveColor = SHAPE_TINT[state.wave.shape];
+    const waveColor = state.flatlineActive
+      ? 0x3bf5d0
+      : SHAPE_TINT[state.wave.shape];
     const samples = Math.min(480, Math.max(220, Math.floor(w / 3)));
     const stepPx = w / (samples - 1);
     const jumpThresholdPx = Math.max(18, state.wave.amplitude * ppu * 0.85);
@@ -931,12 +1170,16 @@ export class PixiWaveRenderer {
       const sy = toScreenY(wy);
       const jumped =
         i > 0 &&
-        (state.wave.shape === 'square' || state.wave.shape === 'saw') &&
+        (state.wave.flatlineBlend ?? 0) < 0.85 &&
+        (state.wave.shape === 'square' ||
+          state.wave.shape === 'pulse' ||
+          state.wave.shape === 'saw') &&
         Math.abs(sy - prevY) > jumpThresholdPx;
       pts.push({ x: sx, y: sy, jumped });
       prevY = sy;
     }
 
+    // Pass 1: Wide soft bloom halo
     let drawing = false;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -948,9 +1191,28 @@ export class PixiWaveRenderer {
       }
     }
     g.stroke({
-      width: 7,
+      width: state.flatlineActive ? 16 : 13,
       color: waveColor,
-      alpha: 0.18,
+      alpha: state.flatlineActive ? 0.14 : 0.08,
+      cap: 'round',
+      join: 'round',
+    });
+
+    // Pass 2: Crisp inner glow
+    drawing = false;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!drawing || p.jumped) {
+        g.moveTo(p.x, p.y);
+        drawing = true;
+      } else {
+        g.lineTo(p.x, p.y);
+      }
+    }
+    g.stroke({
+      width: 6.5,
+      color: waveColor,
+      alpha: 0.22,
       cap: 'round',
       join: 'round',
     });
@@ -1001,6 +1263,12 @@ export class PixiWaveRenderer {
         color: 0x57f7ff,
         alpha: 0.26,
       });
+    } else if (state.overclockActive && !state.reducedMotion) {
+      g.rect(0, 0, w, h).stroke({
+        width: 10,
+        color: 0xff9f1c,
+        alpha: 0.24,
+      });
     }
 
     // Personal-Best Ghost Electron racing alongside you!
@@ -1016,7 +1284,8 @@ export class PixiWaveRenderer {
       g.circle(gx, gy, gr).fill({ color: 0x8df8ff, alpha: 0.28 });
     }
 
-    for (const f of state.teleportFlashes) {
+    for (let fi = 0; fi < state.teleportFlashCount; fi++) {
+      const f = state.teleportFlashes[fi];
       const t = f.life / f.maxLife;
       const sx = toScreenX(f.x);
       const y1 = toScreenY(f.yFrom);
@@ -1040,7 +1309,7 @@ export class PixiWaveRenderer {
     }
 
     const trail = state.trail;
-    for (let i = 1; i < trail.length; i++) {
+    for (let i = 1; i < state.trailCount; i++) {
       const a = trail[i - 1];
       const b = trail[i];
       if (b.broken) continue;
@@ -1049,17 +1318,37 @@ export class PixiWaveRenderer {
         .lineTo(toScreenX(b.x), toScreenY(b.y))
         .stroke({
           width: 4.5 * alpha,
-          color: SHAPE_TINT[state.wave.shape],
+          color: state.flatlineActive ? 0x3bf5d0 : SHAPE_TINT[state.wave.shape],
           alpha: alpha * 0.55,
           cap: 'round',
         });
+    }
+
+    // Smooth contracting respawn ring while regenerating
+    if (
+      state.screen !== 'menu' &&
+      state.screen !== 'editor' &&
+      !state.particleAlive &&
+      state.respawnProgress > 0 &&
+      !state.reducedMotion
+    ) {
+      const rx = toScreenX(state.particleX);
+      const ry = toScreenY(state.particleY);
+      const ringR = ppu * (2.2 * (1 - state.respawnProgress) + 0.3);
+      g.circle(rx, ry, ringR).stroke({
+        width: 2.5,
+        color: 0x57f7ff,
+        alpha: 0.25 + 0.55 * state.respawnProgress,
+      });
     }
 
     if (state.screen !== 'menu' && state.screen !== 'editor' && state.particleAlive) {
       const px = toScreenX(state.particleX);
       const py = toScreenY(state.particleY);
       const r = ppu * 0.31;
-      const tint = SHAPE_TINT[state.wave.shape];
+      const tint = state.flatlineActive
+        ? 0x3bf5d0
+        : SHAPE_TINT[state.wave.shape];
       const isGhost = state.activePowerUps.ghostRemaining > 0;
       const bodyAlpha = isGhost
         ? 0.45 + 0.2 * Math.sin(state.time * 14)
@@ -1067,13 +1356,28 @@ export class PixiWaveRenderer {
           ? 0.5 + 0.4 * Math.sin(state.time * 24)
           : 1;
 
-      g.circle(px, py, r * 2.5).fill({
+      // Launch sync converging ring during start countdown
+      if (state.launchCountdown > 0 && !state.reducedMotion) {
+        const lt = clamp(state.launchCountdown / 0.65, 0, 1);
+        g.circle(px, py, r * (1.5 + lt * 4.5)).stroke({
+          width: 2.5,
+          color: 0x3bf5d0,
+          alpha: 0.75 * lt,
+        });
+      }
+
+      // Multi-layer bloom halo around electron
+      g.circle(px, py, r * 3.2).fill({
         color: isGhost ? 0xd980ff : tint,
-        alpha: 0.14,
+        alpha: 0.08,
       });
-      g.circle(px, py, r * 1.55).fill({
+      g.circle(px, py, r * 2.2).fill({
         color: isGhost ? 0xd980ff : tint,
-        alpha: 0.28,
+        alpha: 0.16,
+      });
+      g.circle(px, py, r * 1.45).fill({
+        color: isGhost ? 0xd980ff : tint,
+        alpha: 0.3,
       });
 
       if (state.activePowerUps.shield) {
@@ -1092,7 +1396,7 @@ export class PixiWaveRenderer {
         });
       }
 
-      if (state.slowMoFactor < 0.95 && !state.focusActive) {
+      if (state.slowMoFactor < 0.95 && !state.focusActive && state.launchCountdown <= 0) {
         g.circle(px, py, r * 2.1).stroke({
           width: 2,
           color: 0x3bf5d0,
@@ -1100,7 +1404,17 @@ export class PixiWaveRenderer {
         });
       }
 
-      if (state.wave.shape === 'sine') {
+      if (state.flatlineActive) {
+        // Horizontal compressed laser needle
+        g.roundRect(px - r * 1.5, py - r * 0.42, r * 3.0, r * 0.84, r * 0.42).fill({
+          color: 0xffffff,
+          alpha: bodyAlpha,
+        });
+        g.roundRect(px - r * 1.0, py - r * 0.2, r * 2.0, r * 0.4, r * 0.2).fill({
+          color: 0x3bf5d0,
+          alpha: bodyAlpha,
+        });
+      } else if (state.wave.shape === 'sine') {
         g.circle(px, py, r).fill({ color: 0xffffff, alpha: bodyAlpha });
         g.circle(px, py, r * 0.45).fill({ color: 0x3bf5d0, alpha: bodyAlpha });
       } else if (state.wave.shape === 'square') {
@@ -1113,6 +1427,20 @@ export class PixiWaveRenderer {
           color: 0x45f3ff,
           alpha: bodyAlpha,
         });
+      } else if (state.wave.shape === 'pulse') {
+        // Crisp tall PWM diamond-pill core
+        const pts = [
+          px,
+          py - r * 1.25,
+          px + r * 0.95,
+          py,
+          px,
+          py + r * 1.25,
+          px - r * 0.95,
+          py,
+        ];
+        g.poly(pts).fill({ color: 0xffffff, alpha: bodyAlpha });
+        g.circle(px, py, r * 0.42).fill({ color: 0xff5ec4, alpha: bodyAlpha });
       } else {
         const ang = -state.particleAngle;
         const tipR = r * 1.32;
@@ -1133,7 +1461,8 @@ export class PixiWaveRenderer {
       }
     }
 
-    for (const b of state.bursts) {
+    for (let bi = 0; bi < state.burstCount; bi++) {
+      const b = state.bursts[bi];
       const alpha = clamp(b.life / b.maxLife, 0, 1);
       g.circle(
         toScreenX(b.x),

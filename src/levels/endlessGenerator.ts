@@ -72,7 +72,7 @@ export class EndlessChunkGenerator {
     const powerups: PowerUpDef[] = [];
 
     const difficulty = Math.min(1, idx / 18);
-    const kindPool = idx < 2 ? [0, 1] : [0, 1, 2, 3, 4, 5, 6];
+    const kindPool = idx < 2 ? [0, 1] : [0, 1, 2, 3, 4, 5, 6, 7, 8];
     const pattern = kindPool[Math.floor(this.rng() * kindPool.length)];
     const accents = [0xff3b9a, 0x3bf5d0, 0xffb020, 0x58a6ff, 0xd980ff];
     const pickAccent = () => accents[Math.floor(this.rng() * accents.length)];
@@ -284,7 +284,7 @@ export class EndlessChunkGenerator {
       );
       cols.push({ id: `end-${idx}-c0`, x: x0 + 10, y: 0 });
       chunkLength = 22;
-    } else {
+    } else if (pattern === 6) {
       // Interference wave zone with gentle alternating gates
       zones.push({
         id: `end-${idx}-iz`,
@@ -323,6 +323,84 @@ export class EndlessChunkGenerator {
         { id: `end-${idx}-c1`, x: x0 + 22, y: 2.0 },
       );
       chunkLength = 34;
+    } else if (pattern === 7) {
+      // Beat-synced Pulsing Laser pair
+      obs.push(
+        {
+          id: `end-${idx}-las1`,
+          kind: 'rect',
+          x: x0 + 8,
+          y: 0,
+          width: 0.8,
+          height: 8.8,
+          pulseBeats: 4,
+          pulseDuty: 0.42,
+          pulsePhase: 0,
+          accentColor: 0xff3b9a,
+          style: 'pulsing-laser',
+        },
+        {
+          id: `end-${idx}-las2`,
+          kind: 'rect',
+          x: x0 + 20,
+          y: 0,
+          width: 0.8,
+          height: 8.8,
+          pulseBeats: 4,
+          pulseDuty: 0.42,
+          pulsePhase: 2,
+          accentColor: 0x57f7ff,
+          style: 'pulsing-laser',
+        },
+      );
+      cols.push(
+        { id: `end-${idx}-c0`, x: x0 + 8, y: 0 },
+        { id: `end-${idx}-c1`, x: x0 + 20, y: 0 },
+      );
+      chunkLength = 29;
+    } else {
+      // Expanding Harmonic Rings + Boost Zone sprint
+      zones.push({
+        id: `end-${idx}-bz`,
+        kind: 'boost',
+        xStart: x0,
+        xEnd: x0 + 26,
+        factor: 1.28,
+        label: 'TURBO BOOST ZONE',
+      });
+      obs.push(
+        {
+          id: `end-${idx}-er1`,
+          kind: 'circle',
+          x: x0 + 10,
+          y: 1.5,
+          radius: 1.0,
+          expandMinRadius: 0.7,
+          expandMaxRadius: 1.85,
+          expandBeats: 3,
+          expandPhase: 0,
+          accentColor: 0x58a6ff,
+          style: 'expanding-ring',
+        },
+        {
+          id: `end-${idx}-er2`,
+          kind: 'circle',
+          x: x0 + 22,
+          y: -1.5,
+          radius: 1.0,
+          expandMinRadius: 0.7,
+          expandMaxRadius: 1.85,
+          expandBeats: 3,
+          expandPhase: 1.5,
+          accentColor: 0x3bf5d0,
+          style: 'expanding-ring',
+        },
+      );
+      cols.push(
+        { id: `end-${idx}-c0`, x: x0 + 10, y: -2.0 },
+        { id: `end-${idx}-c1`, x: x0 + 22, y: 2.0 },
+      );
+      chunkLength = 31;
     }
 
     // Periodically spawn a helpful Power-Up every 4 chunks
@@ -391,10 +469,13 @@ export function createEndlessLevelDef(isDaily: boolean): {
     initialPermissions: {
       amplitude: true,
       frequency: true,
-      shapes: ['sine', 'triangle', 'saw', 'square'],
+      shapes: ['sine', 'triangle', 'saw', 'square', 'pulse'],
       focus: true,
       phaseInvert: true,
       baselineShift: true,
+      flatline: true,
+      overclock: true,
+      harmonicBlend: true,
     },
     backgroundStops: [
       { t: 0.0, topColor: 0x16123a, bottomColor: 0x204d69 },

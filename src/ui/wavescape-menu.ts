@@ -70,15 +70,61 @@ export class WavescapeMenu extends LitElement {
     }
 
     .card {
-      width: min(640px, 100%);
-      padding: 26px 28px 22px;
+      width: min(660px, 100%);
+      padding: 24px 26px 20px;
       border-radius: 22px;
-      background: rgba(10, 13, 24, 0.84);
+      background: rgba(10, 13, 24, 0.86);
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 24px 70px rgba(0, 0, 0, 0.48);
       backdrop-filter: blur(16px);
       text-align: center;
       position: relative;
+      animation: cardIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes cardIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .chapters-bar {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .chap-pill {
+      cursor: pointer;
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(242, 246, 255, 0.72);
+      font-family: inherit;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+    }
+
+    .chap-pill:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .chap-pill.active {
+      background: rgba(59, 245, 208, 0.2);
+      border-color: rgba(59, 245, 208, 0.75);
+      color: #9bfce7;
     }
 
     .settings-btn {
@@ -471,6 +517,15 @@ export class WavescapeMenu extends LitElement {
         ? `Best: ${this.endlessRecord.dailyBestScore}`
         : todayKey;
 
+    // Collect distinct chapters (by badge prefix) with first level index for quick chapter jump
+    const chapters: Array<{ label: string; firstIdx: number }> = [];
+    for (let i = 0; i < this.levels.length; i++) {
+      const chap = this.levels[i].badge;
+      if (!chapters.some((c) => c.label === chap)) {
+        chapters.push({ label: chap, firstIdx: i });
+      }
+    }
+
     return html`
       <div class="card">
         <button
@@ -498,6 +553,23 @@ export class WavescapeMenu extends LitElement {
           Sculpt the wave—modulate frequency, amplitude, baseline, and waveform
           shape to pilot the electron through geometric circuits.
         </p>
+
+        ${chapters.length > 1
+          ? html`
+              <div class="chapters-bar">
+                ${chapters.map(
+                  (c) => html`
+                    <button
+                      class="chap-pill ${level.badge === c.label ? 'active' : ''}"
+                      @click=${() => this.selectIndex(c.firstIdx)}
+                    >
+                      ${c.label}
+                    </button>
+                  `,
+                )}
+              </div>
+            `
+          : null}
 
         <div class="carousel-row">
           <button
@@ -564,13 +636,13 @@ export class WavescapeMenu extends LitElement {
             <span class="kbd">A/D • W/S</span><span>Freq / Amp</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">H J K L</span><span>Sine / Tri / Saw / Sqr</span>
+            <span class="kbd">H J K L ;</span><span>Sine/Tri/Saw/Sqr/PWM</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">F / SHIFT</span><span>Invert / Focus Slow-Mo</span>
+            <span class="kbd">F / SHIFT / B</span><span>Invert / Focus / Boost</span>
           </div>
           <div class="ctrl-item">
-            <span class="kbd">Q / E</span><span>Baseline Shift (L6 / Endless)</span>
+            <span class="kbd">Q/E • C • Z/X</span><span>Axis / Flatline / Mod</span>
           </div>
         </div>
 

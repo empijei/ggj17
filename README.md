@@ -6,23 +6,30 @@ Built with **Pure Lit** (Web Components), **PixiJS** (WebGL/Canvas rendering), *
 
 ## Gameplay & Features
 
-- **6 Handcrafted Levels** across Chapters 1 & 2 (`01 FREQUENCY` Tutorial, `02 AMPLITUDE`, `03 SHAPES`, `04 ELEGANCE`, `05 INTERFERENCE`, `06 OVERCLOCK`), each with its own procedural musical key, chord progression, and visual gradient palette.
-- **Wave Sculpting & Phase-Teleport**: Control Frequency, Amplitude, Waveform (`Sine`, `Triangle`, `Sawtooth`, `Square`), 180° Phase Invert, Focus Slow-Motion, and Baseline/DC Offset Shift. Vertical edges on `Square` wave act as intentional **phase-teleports** across central barriers.
-- **Expanded Challenges**: Colorblind-safe Waveform Phase Gates, Angled OBB Blades, Orbiting Hubs, Shatterable Barriers (`Saw`/`Square`), Resonance Switches & Linked Doors, Amplifier/Dampener/Jammer Fields, and **Carrier Wave Interference Zones** (wave superposition).
-- **Power-Ups & Mastery**: Capacitor Shield, Node Magnet, Phase Ghost, Near-Miss Graze Focus recharge, `localStorage` `S/A/B/C` ranks, and **Personal-Best Ghost Particle** replays.
+- **10 Handcrafted Levels across 4 Themed Chapters**:
+  - *Chapter 1 — Fundamentals*: `01 FREQUENCY`, `02 AMPLITUDE`, `03 SHAPES`, `04 ELEGANCE`
+  - *Chapter 2 — Polarity & Modulators*: `05 INTERFERENCE`, `06 OVERCLOCK`
+  - *Chapter 3 — Pulse & Precision*: `07 PULSE WIDTH`, `08 RESONANCE`
+  - *Chapter 4 — Harmonic Singularity*: `09 HARMONICS`, `10 SINGULARITY`
+- **Wave Sculpting & Phase-Teleport**: Control Frequency, Amplitude, 5 Waveforms (`Sine`, `Triangle`, `Sawtooth`, `Square`, and adjustable-duty-cycle `Pulse PWM`), 180° Phase Invert, Focus Slow-Motion, Baseline/DC Offset Shift, **Flatline Beam**, **Overclock Boost**, and **Harmonic Blend** (dual-wave superposition). Vertical edges on `Square` & `Pulse` waves act as intentional **phase-teleports** across central barriers.
+- **Expanded Challenges**: Colorblind-safe Waveform Phase Gates, Angled OBB Blades, Orbiting Hubs, Shatterable Barriers (`Saw`/`Square`/`Pulse`), Resonance Switches & Linked Doors, **Beat-Synced Pulsing Lasers**, **Expanding Harmonic Rings**, **Phase Warp Portals**, Amplifier/Dampener/Jammer/Boost/Brake Fields, and **Carrier Wave Interference Zones**.
+- **Power-Ups, Accessibility & Mastery**: Capacitor Shield, Node Magnet, Phase Ghost, Near-Miss Graze Focus recharge, remappable keyboard controls, gamepad axis inversion, optional FPS counter, zero-GC pooled particles, `localStorage` `S/A/B/C` ranks, and **Personal-Best Ghost Particle** replays.
 - **Endless Overdrive & Daily Run**: Seeded procedural chunk generator with escalating speed and deterministic `YYYY-MM-DD` Daily Seeds.
-- **In-Browser Level Editor**: Place obstacles, power-ups, and checkpoints on a visual timeline with a live **Interactive Wave Overlay**, instant playtesting, JSON export/import, and shareable `#custom=...` links.
+- **In-Browser Level Editor**: Place obstacles, pulsing lasers, warp portals, power-ups, and checkpoints on a visual timeline with a live **Interactive Wave Overlay**, instant playtesting, JSON export/import, and shareable `#custom=...` links.
 
-## Controls
+## Controls (Remappable in Settings)
 
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Frequency (compress / stretch) | `A / D` or `← / →` | Left Stick `← / →` |
 | Amplitude (grow / shrink) | `W / S` or `↑ / ↓` | Left Stick `↑ / ↓` |
-| Waveforms (Sine / Tri / Saw / Square) | `H / J / K / L` (`1–4`) | `A / B / X / Y` |
-| 180° Phase Invert | `F` | `LB / RB` |
+| Waveforms (Sine / Tri / Saw / Square / PWM) | `H / J / K / L / ;` (`1–5`) | `A / B / X / Y` / `D-Pad ↑` |
+| 180° Phase Invert | `F` | `LB` |
 | Focus Slow-Motion | Hold `Shift` | Hold `LT` |
+| Flatline Zero-Amplitude Beam | Hold `C` | Hold `RB` |
+| Overclock Speed Boost | Hold `B` | Hold `RT` |
 | Baseline / DC Offset Shift | `Q / E` | Right Stick `↑ / ↓` |
+| PWM Duty Cycle / Harmonic Blend | `Z / X` | `D-Pad ← / →` |
 | Pause / Quick Restart | `Space` or `Esc` / `R` | `Start` / `Select` |
 
 ## Development

@@ -298,7 +298,10 @@ export class WavescapeApp extends LitElement {
               .settings=${this.settings}
               @update-settings=${(e: CustomEvent<UserSettings>) =>
                 this.onUpdateSettings(e.detail)}
+              @rebind-state=${(e: CustomEvent<boolean>) =>
+                this.engine.input.setCaptureSuppressed(e.detail)}
               @close=${() => {
+                this.engine.input.setCaptureSuppressed(false);
                 this.showSettings = false;
               }}
             ></wavescape-settings>

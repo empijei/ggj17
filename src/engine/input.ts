@@ -1,4 +1,5 @@
-import type { WaveShape } from '../types.ts';
+import type { KeyBindings, WaveShape } from '../types.ts';
+import { DEFAULT_KEY_BINDINGS } from './storage.ts';
 
 export interface InputFrame {
   /** -1 (decrease amplitude) to +1 (increase amplitude) */
@@ -13,6 +14,12 @@ export interface InputFrame {
   focusHeld: boolean;
   /** Baseline / DC offset shift axis: -1 (down / Q) to +1 (up / E) */
   baselineAxis: number;
+  /** Modulation axis (-1 Z to +1 X): PWM duty cycle or Harmonic blend */
+  modAxis: number;
+  /** Continuous Flatline zero-amplitude beam hold (C / Gamepad R3) */
+  flatlineHeld: boolean;
+  /** Continuous Overclock speed boost hold (B / Gamepad RT) */
+  overclockHeld: boolean;
   /** Edge-triggered pause request */
   pausePressed: boolean;
   /** Edge-triggered quick restart request */
@@ -21,19 +28,21 @@ export interface InputFrame {
   activeDevice: 'keyboard' | 'gamepad' | 'pointer';
 }
 
-const KEY_TO_SHAPE: Record<string, WaveShape> = {
-  KeyH: 'sine',
-  KeyJ: 'triangle',
-  KeyK: 'saw',
-  KeyL: 'square',
+const DIGIT_TO_SHAPE: Record<string, WaveShape> = {
   Digit1: 'sine',
   Digit2: 'triangle',
   Digit3: 'saw',
   Digit4: 'square',
+  Digit5: 'pulse',
 };
 
 export class InputManager {
   private keys = new Set<string>();
+  private bindings: KeyBindings = { ...DEFAULT_KEY_BINDINGS };
+  private invertGamepadAmp = false;
+  private invertGamepadFreq = false;
+  private captureSuppressed = false;
+
   private queuedShape: WaveShape | null = null;
   private phaseInvertQueued = false;
   private pauseQueued = false;
@@ -41,13 +50,43 @@ export class InputManager {
   private prevGamepadPause = false;
   private prevGamepadRestart = false;
   private prevGamepadInvert = false;
-  private prevGamepadButtons = [false, false, false, false];
+  private prevGamepadButtons = [false, false, false, false, false];
   private activeDevice: 'keyboard' | 'gamepad' | 'pointer' = 'keyboard';
 
   private pointerAmpAxis = 0;
   private pointerFreqAxis = 0;
 
+  setConfig(
+    bindings: KeyBindings,
+    invertGamepadAmp: boolean,
+    invertGamepadFreq: boolean,
+  ): void {
+    this.bindings = { ...bindings };
+    this.invertGamepadAmp = invertGamepadAmp;
+    this.invertGamepadFreq = invertGamepadFreq;
+  }
+
+  /** Temporarily suppress game hotkeys while user is rebinding keys in Settings */
+  setCaptureSuppressed(suppressed: boolean): void {
+    this.captureSuppressed = suppressed;
+    if (suppressed) {
+      this.keys.clear();
+    }
+  }
+
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (this.captureSuppressed) return;
+    // Ignore typing inside form inputs (e.g. Level Editor name field)
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
     if (
       e.code === 'ArrowUp' ||
       e.code === 'ArrowDown' ||
@@ -61,16 +100,20 @@ export class InputManager {
     this.activeDevice = 'keyboard';
 
     if (!e.repeat) {
-      if (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyP') {
+      if (
+        e.code === this.bindings.pause ||
+        e.code === 'Escape' ||
+        e.code === 'KeyP'
+      ) {
         this.pauseQueued = true;
       }
-      if (e.code === 'KeyR') {
+      if (e.code === this.bindings.restart) {
         this.restartQueued = true;
       }
-      if (e.code === 'KeyF') {
+      if (e.code === this.bindings.phaseInvert) {
         this.phaseInvertQueued = true;
       }
-      const shape = KEY_TO_SHAPE[e.code];
+      const shape = this.resolveShapeForKey(e.code);
       if (shape) {
         this.queuedShape = shape;
       }
@@ -78,6 +121,15 @@ export class InputManager {
 
     this.keys.add(e.code);
   };
+
+  private resolveShapeForKey(code: string): WaveShape | null {
+    if (code === this.bindings.shapeSine) return 'sine';
+    if (code === this.bindings.shapeTriangle) return 'triangle';
+    if (code === this.bindings.shapeSaw) return 'saw';
+    if (code === this.bindings.shapeSquare) return 'square';
+    if (code === this.bindings.shapePulse) return 'pulse';
+    return DIGIT_TO_SHAPE[code] ?? null;
+  }
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
@@ -123,17 +175,25 @@ export class InputManager {
     let amp = 0;
     let freq = 0;
 
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) amp += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) amp -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) freq += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) freq -= 1;
+    if (this.keys.has(this.bindings.ampUp) || this.keys.has('ArrowUp')) amp += 1;
+    if (this.keys.has(this.bindings.ampDown) || this.keys.has('ArrowDown')) amp -= 1;
+    if (this.keys.has(this.bindings.freqRight) || this.keys.has('ArrowRight')) freq += 1;
+    if (this.keys.has(this.bindings.freqLeft) || this.keys.has('ArrowLeft')) freq -= 1;
 
     let focusHeld =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+      this.keys.has(this.bindings.focus) ||
+      (this.bindings.focus === 'ShiftLeft' && this.keys.has('ShiftRight'));
 
     let baselineAxis = 0;
-    if (this.keys.has('KeyE')) baselineAxis += 1;
-    if (this.keys.has('KeyQ')) baselineAxis -= 1;
+    if (this.keys.has(this.bindings.baselineUp)) baselineAxis += 1;
+    if (this.keys.has(this.bindings.baselineDown)) baselineAxis -= 1;
+
+    let modAxis = 0;
+    if (this.keys.has(this.bindings.modUp)) modAxis += 1;
+    if (this.keys.has(this.bindings.modDown)) modAxis -= 1;
+
+    let flatlineHeld = this.keys.has(this.bindings.flatline);
+    let overclockHeld = this.keys.has(this.bindings.overclock);
 
     let shape = this.queuedShape;
     this.queuedShape = null;
@@ -151,8 +211,8 @@ export class InputManager {
     const pad = pads.find((p) => p && p.connected);
     if (pad) {
       const deadzone = 0.22;
-      const lx = pad.axes[0] ?? 0;
-      const ly = -(pad.axes[1] ?? 0);
+      const lx = (pad.axes[0] ?? 0) * (this.invertGamepadFreq ? -1 : 1);
+      const ly = -(pad.axes[1] ?? 0) * (this.invertGamepadAmp ? -1 : 1);
 
       if (Math.abs(ly) > deadzone) {
         amp = Math.sign(ly) * ((Math.abs(ly) - deadzone) / (1 - deadzone));
@@ -173,19 +233,43 @@ export class InputManager {
         this.prevGamepadButtons[i] = down;
       }
 
-      // Bumpers (LB=4, RB=5) trigger 180° Phase Invert
-      const invertDown = Boolean(
-        pad.buttons[4]?.pressed || pad.buttons[5]?.pressed,
-      );
+      // D-pad Up (12) selects Pulse (PWM) waveform
+      const pulseDown = Boolean(pad.buttons[12]?.pressed);
+      if (pulseDown && !this.prevGamepadButtons[4]) {
+        shape = 'pulse';
+        this.activeDevice = 'gamepad';
+      }
+      this.prevGamepadButtons[4] = pulseDown;
+
+      // D-pad Left (14) / Right (15) adjusts PWM duty cycle / Harmonic blend
+      if (pad.buttons[15]?.pressed) {
+        modAxis = 1;
+        this.activeDevice = 'gamepad';
+      } else if (pad.buttons[14]?.pressed) {
+        modAxis = -1;
+        this.activeDevice = 'gamepad';
+      }
+
+      // Bumpers (LB=4) triggers 180° Phase Invert; RB=5 holds Flatline beam
+      const invertDown = Boolean(pad.buttons[4]?.pressed);
       if (invertDown && !this.prevGamepadInvert) {
         phaseInvertPressed = true;
         this.activeDevice = 'gamepad';
       }
       this.prevGamepadInvert = invertDown;
 
-      // Left trigger (LT=6) holds Focus slow-mo
+      if (pad.buttons[5]?.pressed) {
+        flatlineHeld = true;
+        this.activeDevice = 'gamepad';
+      }
+
+      // Left trigger (LT=6) holds Focus slow-mo; Right trigger (RT=7) holds Overclock boost
       if ((pad.buttons[6]?.value ?? 0) > 0.35 || pad.buttons[6]?.pressed) {
         focusHeld = true;
+        this.activeDevice = 'gamepad';
+      }
+      if ((pad.buttons[7]?.value ?? 0) > 0.35 || pad.buttons[7]?.pressed) {
+        overclockHeld = true;
         this.activeDevice = 'gamepad';
       }
 
@@ -221,6 +305,9 @@ export class InputManager {
       phaseInvertPressed,
       focusHeld,
       baselineAxis,
+      modAxis,
+      flatlineHeld,
+      overclockHeld,
       pausePressed,
       restartPressed,
       activeDevice: this.activeDevice,

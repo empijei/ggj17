@@ -15,6 +15,8 @@ type EditorTool =
   | 'teleport-rail'
   | 'phase-gate'
   | 'shatter-wall'
+  | 'pulsing-laser'
+  | 'warp-portal'
   | 'collectible'
   | 'shield'
   | 'checkpoint'
@@ -54,6 +56,9 @@ export function createStarterCustomLevel(): LevelDef {
       focus: true,
       phaseInvert: true,
       baselineShift: true,
+      flatline: true,
+      overclock: true,
+      harmonicBlend: true,
     },
     backgroundStops: [
       { t: 0.0, topColor: 0x1e1a4a, bottomColor: 0x265d78 },
@@ -346,18 +351,39 @@ export class WavescapeEditor extends LitElement {
       const cps = this.level.checkpoints.filter(
         (cp) => Math.abs(cp.x - wx) > 1.8,
       );
+      const portals = (this.level.portals ?? []).filter(
+        (p) => Math.abs(p.x - wx) > 1.8,
+      );
       this.emitLevelChange({
         ...this.level,
         obstacles: obs,
         collectibles: cols,
         powerups: pus,
         checkpoints: cps,
+        portals,
       });
       this.statusMsg = `Erased items near (${wx}, ${wy}).`;
       return;
     }
 
     const id = `ed-${this.nextId++}`;
+    if (this.tool === 'warp-portal') {
+      this.emitLevelChange({
+        ...this.level,
+        portals: [
+          ...(this.level.portals ?? []),
+          {
+            id,
+            x: wx,
+            kind: 'mirror',
+            accentColor: 0xd980ff,
+            label: 'MIRROR WARP',
+          },
+        ],
+      });
+      this.statusMsg = `Placed Mirror Warp Portal at X=${wx}.`;
+      return;
+    }
     if (this.tool === 'collectible') {
       this.emitLevelChange({
         ...this.level,
@@ -444,6 +470,20 @@ export class WavescapeEditor extends LitElement {
         height: 9.4,
         requiredShape: this.gateShape,
         style: 'phase-gate',
+      };
+    } else if (this.tool === 'pulsing-laser') {
+      newObs = {
+        id,
+        kind: 'rect',
+        x: wx,
+        y: 0,
+        width: 0.8,
+        height: 8.8,
+        pulseBeats: 4,
+        pulseDuty: 0.42,
+        pulsePhase: 0,
+        accentColor: 0xff3b9a,
+        style: 'pulsing-laser',
       };
     } else {
       newObs = {
@@ -551,6 +591,8 @@ export class WavescapeEditor extends LitElement {
       { id: 'teleport-rail', label: 'Teleport Rail' },
       { id: 'phase-gate', label: 'Phase Gate' },
       { id: 'shatter-wall', label: 'Shatter Wall' },
+      { id: 'pulsing-laser', label: 'Pulse Laser' },
+      { id: 'warp-portal', label: 'Warp Portal' },
       { id: 'collectible', label: 'Node' },
       { id: 'shield', label: 'Shield' },
       { id: 'checkpoint', label: 'Checkpoint' },
@@ -663,6 +705,16 @@ export class WavescapeEditor extends LitElement {
             .map(
               (cp) => svg`
                 <line x1="${toSvgX(cp.x)}" y1="0" x2="${toSvgX(cp.x)}" y2="400" stroke="#3bf5d0" stroke-width="2" stroke-dasharray="8 6" />
+              `,
+            )}
+
+          <!-- Phase Warp Portals -->
+          ${(this.level.portals ?? [])
+            .filter((p) => p.x >= xMin && p.x <= xMax)
+            .map(
+              (p) => svg`
+                <line x1="${toSvgX(p.x)}" y1="0" x2="${toSvgX(p.x)}" y2="400" stroke="#d980ff" stroke-width="3.5" />
+                <circle cx="${toSvgX(p.x)}" cy="200" r="14" fill="rgba(217,128,255,0.25)" stroke="#d980ff" stroke-width="2" />
               `,
             )}
 

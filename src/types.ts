@@ -1,10 +1,11 @@
-export type WaveShape = 'sine' | 'triangle' | 'saw' | 'square';
+export type WaveShape = 'sine' | 'triangle' | 'saw' | 'square' | 'pulse';
 
 export const ALL_WAVE_SHAPES: readonly WaveShape[] = [
   'sine',
   'triangle',
   'saw',
   'square',
+  'pulse',
 ];
 
 export type MusicThemeId =
@@ -12,7 +13,9 @@ export type MusicThemeId =
   | 'fsharp-pulse'
   | 'neon-shapes'
   | 'lydian-elegance'
-  | 'cyber-interference';
+  | 'cyber-interference'
+  | 'pwm-synth'
+  | 'singularity-overdrive';
 
 export interface WaveLimits {
   minAmplitude: number;
@@ -31,6 +34,12 @@ export interface ControlPermissions {
   focus?: boolean;
   /** Allows vertical baseline / DC offset shift (Q / E) */
   baselineShift?: boolean;
+  /** Allows Flatline / Zero-Amplitude beam collapse (C) */
+  flatline?: boolean;
+  /** Allows Overclock speed boost for 2× score & focus gain (B / RT) */
+  overclock?: boolean;
+  /** Allows Harmonic Blend secondary overtone modulation (Z / X) */
+  harmonicBlend?: boolean;
 }
 
 export interface WaveState {
@@ -42,6 +51,14 @@ export interface WaveState {
   phaseRad: number;
   /** Vertical baseline / DC offset in world units (default 0) */
   baselineY: number;
+  /** Pulse (PWM) wave duty cycle in [0.2, 0.8] (default 0.28) */
+  dutyCycle?: number;
+  /** 0 = normal wave, 1 = fully collapsed flatline horizontal beam */
+  flatlineBlend?: number;
+  /** Secondary harmonic blend amount in [0, 0.65] (default 0) */
+  harmonicMix?: number;
+  /** Secondary harmonic frequency ratio (default 2) */
+  harmonicRatio?: number;
 }
 
 export type ObstacleVisualStyle =
@@ -52,7 +69,9 @@ export type ObstacleVisualStyle =
   | 'phase-gate'
   | 'angled-blade'
   | 'shatter-wall'
-  | 'locked-door';
+  | 'locked-door'
+  | 'pulsing-laser'
+  | 'expanding-ring';
 
 export interface ObstacleDef {
   id: string;
@@ -87,6 +106,29 @@ export interface ObstacleDef {
   shatterable?: boolean;
   /** If set, this barrier opens/dissolves when the Resonance Switch with this id is triggered! */
   linkedSwitchId?: string;
+  /** Beat-synced pulsing laser: period in musical beats (e.g. 2 or 4) */
+  pulseBeats?: number;
+  /** Active firing fraction of pulse cycle (0..1, default 0.45) */
+  pulseDuty?: number;
+  /** Beat phase offset for staggered pulsing emitters */
+  pulsePhase?: number;
+  /** Beat-synced expanding harmonic ring: min/max radius and cycle length in beats */
+  expandMinRadius?: number;
+  expandMaxRadius?: number;
+  expandBeats?: number;
+  expandPhase?: number;
+}
+
+export type PhasePortalKind = 'mirror' | 'shift-baseline' | 'shape-shift';
+
+export interface PhasePortalDef {
+  id: string;
+  x: number;
+  kind: PhasePortalKind;
+  targetBaselineY?: number;
+  targetShape?: WaveShape;
+  accentColor?: number;
+  label?: string;
 }
 
 export interface ResonanceSwitchDef {
@@ -103,7 +145,9 @@ export type ModulatorZoneKind =
   | 'dampener'
   | 'interference'
   | 'lock-freq'
-  | 'lock-amp';
+  | 'lock-amp'
+  | 'boost'
+  | 'brake';
 
 export interface ModulatorZoneDef {
   id: string;
@@ -157,10 +201,14 @@ export interface TutorialPromptDef {
     | 'frequency'
     | 'amplitude'
     | 'shape-square'
+    | 'shape-pulse'
     | 'any-shape'
     | 'phase-invert'
     | 'focus'
     | 'baseline'
+    | 'flatline'
+    | 'overclock'
+    | 'harmonic'
     | 'timed';
 }
 
@@ -194,6 +242,7 @@ export interface LevelDef {
   backgroundStops: GradientStop[];
   obstacles: ObstacleDef[];
   switches?: ResonanceSwitchDef[];
+  portals?: PhasePortalDef[];
   zones?: ModulatorZoneDef[];
   powerups?: PowerUpDef[];
   collectibles: CollectibleDef[];
@@ -233,6 +282,28 @@ export interface EndlessRecord {
   dailyBestDistance?: number;
 }
 
+export interface KeyBindings {
+  ampUp: string;
+  ampDown: string;
+  freqLeft: string;
+  freqRight: string;
+  shapeSine: string;
+  shapeTriangle: string;
+  shapeSaw: string;
+  shapeSquare: string;
+  shapePulse: string;
+  phaseInvert: string;
+  focus: string;
+  baselineUp: string;
+  baselineDown: string;
+  modDown: string;
+  modUp: string;
+  flatline: string;
+  overclock: string;
+  pause: string;
+  restart: string;
+}
+
 export interface UserSettings {
   masterVolume: number; // 0..1
   musicVolume: number; // 0..1
@@ -240,6 +311,10 @@ export interface UserSettings {
   reducedMotion: boolean;
   assistSpeed: number; // 0.75 | 1.0 | 1.25
   showGhost: boolean;
+  invertGamepadAmp: boolean;
+  invertGamepadFreq: boolean;
+  showPerfHud: boolean;
+  keyBindings: KeyBindings;
 }
 
 export interface ActivePowerUps {
@@ -271,6 +346,14 @@ export interface HudSnapshot {
   slowMoActive: boolean;
   focusEnergy: number;
   focusActive: boolean;
+  flatlineEnergy: number;
+  flatlineActive: boolean;
+  flatlineOverheated: boolean;
+  overclockActive: boolean;
+  launchCountdown: number;
+  fps: number;
+  showPerfHud: boolean;
+  keyBindings: KeyBindings;
   phaseInvertCooldown: number;
   activePowerUps: ActivePowerUps;
   activeZoneLabel: string | null;

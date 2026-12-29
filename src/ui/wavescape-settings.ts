@@ -1,11 +1,73 @@
 import { LitElement, css, html } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
-import type { UserSettings } from '../types.ts';
+import { customElement, property, state } from 'lit/decorators.js';
+import type { KeyBindings, UserSettings } from '../types.ts';
+import { DEFAULT_KEY_BINDINGS, formatKeyCode } from '../engine/storage.ts';
+
+const BINDING_ROWS: Array<{ key: keyof KeyBindings; label: string }> = [
+  { key: 'ampUp', label: 'Amplitude Up' },
+  { key: 'ampDown', label: 'Amplitude Down' },
+  { key: 'freqLeft', label: 'Freq Compress' },
+  { key: 'freqRight', label: 'Freq Stretch' },
+  { key: 'shapeSine', label: 'Wave: Sine' },
+  { key: 'shapeTriangle', label: 'Wave: Triangle' },
+  { key: 'shapeSaw', label: 'Wave: Sawtooth' },
+  { key: 'shapeSquare', label: 'Wave: Square' },
+  { key: 'shapePulse', label: 'Wave: Pulse PWM' },
+  { key: 'phaseInvert', label: '180° Phase Invert' },
+  { key: 'focus', label: 'Focus Slow-Mo' },
+  { key: 'baselineDown', label: 'Baseline Down' },
+  { key: 'baselineUp', label: 'Baseline Up' },
+  { key: 'modDown', label: 'PWM / Harm −' },
+  { key: 'modUp', label: 'PWM / Harm +' },
+  { key: 'flatline', label: 'Flatline Beam' },
+  { key: 'overclock', label: 'Overclock Boost' },
+  { key: 'pause', label: 'Pause' },
+  { key: 'restart', label: 'Quick Restart' },
+];
 
 @customElement('wavescape-settings')
 export class WavescapeSettings extends LitElement {
   @property({ attribute: false })
   settings!: UserSettings;
+
+  @state()
+  private capturingKey: keyof KeyBindings | null = null;
+
+  private readonly onCaptureKeyDown = (e: KeyboardEvent): void => {
+    if (!this.capturingKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (e.code !== 'Escape') {
+      const nextBindings: KeyBindings = {
+        ...this.settings.keyBindings,
+        [this.capturingKey]: e.code,
+      };
+      this.updateField('keyBindings', nextBindings);
+    }
+    this.setCapturing(null);
+  };
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.setCapturing(null);
+  }
+
+  private setCapturing(field: keyof KeyBindings | null): void {
+    if (this.capturingKey && !field) {
+      window.removeEventListener('keydown', this.onCaptureKeyDown, true);
+    } else if (!this.capturingKey && field) {
+      window.addEventListener('keydown', this.onCaptureKeyDown, true);
+    }
+    this.capturingKey = field;
+    this.dispatchEvent(
+      new CustomEvent<boolean>('rebind-state', {
+        detail: Boolean(field),
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
 
   static override styles = css`
     :host {
@@ -21,10 +83,12 @@ export class WavescapeSettings extends LitElement {
     }
 
     .panel {
-      width: min(460px, 100%);
-      padding: 28px 26px;
+      width: min(540px, 100%);
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 26px 24px;
       border-radius: 20px;
-      background: rgba(11, 15, 28, 0.94);
+      background: rgba(11, 15, 28, 0.95);
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
       color: #f4f7fb;
@@ -136,6 +200,67 @@ export class WavescapeSettings extends LitElement {
     .pill.active {
       background: rgba(87, 247, 255, 0.24);
       border-color: #57f7ff;
+    }
+
+    .section-head-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .reset-btn {
+      cursor: pointer;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f4f7fb;
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .reset-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .bindings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 12px;
+    }
+
+    .bind-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      color: rgba(242, 246, 255, 0.82);
+    }
+
+    .bind-btn {
+      cursor: pointer;
+      min-width: 64px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.07);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-align: center;
+    }
+
+    .bind-btn.capturing {
+      background: rgba(87, 247, 255, 0.28);
+      border-color: #57f7ff;
+      color: #57f7ff;
     }
 
     .done-btn {
@@ -261,6 +386,18 @@ export class WavescapeSettings extends LitElement {
                 )}
             />
           </label>
+          <label class="toggle">
+            <span>Show FPS Performance Counter</span>
+            <input
+              type="checkbox"
+              .checked=${s.showPerfHud}
+              @change=${(e: Event) =>
+                this.updateField(
+                  'showPerfHud',
+                  (e.target as HTMLInputElement).checked,
+                )}
+            />
+          </label>
           <div class="speed-row">
             <span>Global Speed Assist</span>
             <div class="pills">
@@ -275,6 +412,67 @@ export class WavescapeSettings extends LitElement {
                 `,
               )}
             </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Gamepad Axis Inversion</div>
+          <label class="toggle">
+            <span>Invert Gamepad Amplitude (Vertical Stick)</span>
+            <input
+              type="checkbox"
+              .checked=${s.invertGamepadAmp}
+              @change=${(e: Event) =>
+                this.updateField(
+                  'invertGamepadAmp',
+                  (e.target as HTMLInputElement).checked,
+                )}
+            />
+          </label>
+          <label class="toggle">
+            <span>Invert Gamepad Frequency (Horizontal Stick)</span>
+            <input
+              type="checkbox"
+              .checked=${s.invertGamepadFreq}
+              @change=${(e: Event) =>
+                this.updateField(
+                  'invertGamepadFreq',
+                  (e.target as HTMLInputElement).checked,
+                )}
+            />
+          </label>
+        </div>
+
+        <div class="section">
+          <div class="section-head-row">
+            <div class="section-title" style="margin-bottom:0">
+              Keyboard Controls (Click to Rebind)
+            </div>
+            <button
+              class="reset-btn"
+              @click=${() =>
+                this.updateField('keyBindings', { ...DEFAULT_KEY_BINDINGS })}
+            >
+              Reset Defaults
+            </button>
+          </div>
+          <div class="bindings-grid">
+            ${BINDING_ROWS.map((row) => {
+              const isCap = this.capturingKey === row.key;
+              return html`
+                <div class="bind-row">
+                  <span>${row.label}</span>
+                  <button
+                    class="bind-btn ${isCap ? 'capturing' : ''}"
+                    @click=${() => this.setCapturing(isCap ? null : row.key)}
+                  >
+                    ${isCap
+                      ? 'PRESS KEY…'
+                      : formatKeyCode(s.keyBindings[row.key])}
+                  </button>
+                </div>
+              `;
+            })}
           </div>
         </div>
 

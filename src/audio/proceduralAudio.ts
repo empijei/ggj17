@@ -175,6 +175,64 @@ const MUSIC_THEMES: Record<MusicThemeId, MusicThemeDef> = {
     bassSteps: [0, 2, 6, 8, 10, 14],
     pickupScale: [72, 75, 77, 79, 82, 84, 87, 91],
   },
+
+  // Chapter 3: G Minor — crisp chiptune-meets-electro PWM synthwave
+  'pwm-synth': {
+    progression: [
+      {
+        rootMidi: 43, // G2
+        padMidi: [55, 58, 62, 65],
+        arpMidi: [67, 70, 74, 77, 79, 82, 84, 86],
+      },
+      {
+        rootMidi: 39, // Eb2
+        padMidi: [51, 55, 58, 62],
+        arpMidi: [63, 67, 70, 74, 75, 79, 82, 86],
+      },
+      {
+        rootMidi: 41, // F2
+        padMidi: [53, 57, 60, 65],
+        arpMidi: [65, 69, 72, 74, 77, 79, 81, 84],
+      },
+      {
+        rootMidi: 38, // D2
+        padMidi: [50, 54, 57, 62],
+        arpMidi: [62, 66, 69, 72, 74, 78, 81, 86],
+      },
+    ],
+    arpPattern: [0, 3, 2, 5, 4, 7, 5, 3, 1, 4, 3, 6, 5, 7, 6, 2],
+    bassSteps: [0, 3, 4, 8, 10, 12, 14],
+    pickupScale: [74, 77, 79, 82, 84, 86, 89, 91],
+  },
+
+  // Chapter 4 Finale: D Phrygian/Minor — high-energy heroic singularity anthem
+  'singularity-overdrive': {
+    progression: [
+      {
+        rootMidi: 38, // D2
+        padMidi: [50, 57, 62, 65],
+        arpMidi: [62, 65, 69, 72, 74, 77, 81, 86],
+      },
+      {
+        rootMidi: 39, // Eb2 (Phrygian tension!)
+        padMidi: [51, 55, 58, 63],
+        arpMidi: [63, 67, 70, 74, 75, 79, 82, 87],
+      },
+      {
+        rootMidi: 36, // C2
+        padMidi: [48, 55, 58, 62],
+        arpMidi: [60, 63, 67, 70, 72, 75, 79, 84],
+      },
+      {
+        rootMidi: 33, // A1
+        padMidi: [45, 52, 55, 61],
+        arpMidi: [57, 61, 64, 67, 69, 73, 76, 81],
+      },
+    ],
+    arpPattern: [0, 4, 2, 6, 3, 5, 4, 7, 1, 5, 3, 7, 4, 6, 5, 2],
+    bassSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+    pickupScale: [74, 77, 81, 84, 86, 89, 93, 98],
+  },
 };
 
 function midiToHz(midi: number): number {
@@ -589,6 +647,23 @@ export class ProceduralAudioEngine {
         filter.Q.value = 1.6;
         break;
       }
+      case 'pulse': {
+        osc.type = 'square';
+        baseLevel = 0.056;
+        cutoffBase = 1350;
+        filter.Q.value = 2.8;
+        // Thin metallic PWM shimmer octave
+        const over = this.ctx.createOscillator();
+        const overGain = this.ctx.createGain();
+        over.type = 'triangle';
+        over.frequency.setValueAtTime(freqHz * 3, time);
+        overGain.gain.setValueAtTime(0.14, time);
+        over.connect(overGain);
+        overGain.connect(filter);
+        over.start(time);
+        over.stop(time + dur + 0.02);
+        break;
+      }
     }
 
     osc.frequency.setValueAtTime(freqHz, time);
@@ -739,6 +814,7 @@ export class ProceduralAudioEngine {
       triangle: { type: 'triangle', midi: 72 },
       saw: { type: 'sawtooth', midi: 74 },
       square: { type: 'square', midi: 76 },
+      pulse: { type: 'square', midi: 81 },
     };
     const cfg = map[shape];
     osc.type = cfg.type;
@@ -797,6 +873,32 @@ export class ProceduralAudioEngine {
     env.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.09);
+  }
+
+  playWarpPortal(): void {
+    if (!this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(280, now);
+    osc1.frequency.exponentialRampToValueAtTime(1120, now + 0.22);
+    osc2.frequency.setValueAtTime(560, now);
+    osc2.frequency.exponentialRampToValueAtTime(1680, now + 0.22);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+    osc1.connect(env);
+    osc2.connect(env);
+    env.connect(this.sfxBus);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.3);
+    osc2.stop(now + 0.3);
   }
 
   playShatter(): void {

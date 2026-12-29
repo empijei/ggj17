@@ -1,6 +1,7 @@
 import type {
   EndlessRecord,
   GhostSample,
+  KeyBindings,
   LevelRank,
   LevelRecord,
   UserSettings,
@@ -17,6 +18,50 @@ const RANK_ORDER: Record<LevelRank, number> = {
   S: 4,
 };
 
+export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  ampUp: 'KeyW',
+  ampDown: 'KeyS',
+  freqLeft: 'KeyA',
+  freqRight: 'KeyD',
+  shapeSine: 'KeyH',
+  shapeTriangle: 'KeyJ',
+  shapeSaw: 'KeyK',
+  shapeSquare: 'KeyL',
+  shapePulse: 'Semicolon',
+  phaseInvert: 'KeyF',
+  focus: 'ShiftLeft',
+  baselineUp: 'KeyE',
+  baselineDown: 'KeyQ',
+  modDown: 'KeyZ',
+  modUp: 'KeyX',
+  flatline: 'KeyC',
+  overclock: 'KeyB',
+  pause: 'Space',
+  restart: 'KeyR',
+};
+
+export function formatKeyCode(code: string): string {
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  const map: Record<string, string> = {
+    Semicolon: ';',
+    ShiftLeft: 'SHIFT',
+    ShiftRight: 'R-SHIFT',
+    Space: 'SPACE',
+    Escape: 'ESC',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    BracketLeft: '[',
+    BracketRight: ']',
+    Comma: ',',
+    Period: '.',
+    Slash: '/',
+  };
+  return map[code] ?? code.toUpperCase();
+}
+
 export const DEFAULT_SETTINGS: UserSettings = {
   masterVolume: 0.72,
   musicVolume: 0.78,
@@ -24,6 +69,10 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reducedMotion: false,
   assistSpeed: 1.0,
   showGhost: true,
+  invertGamepadAmp: false,
+  invertGamepadFreq: false,
+  showPerfHud: false,
+  keyBindings: { ...DEFAULT_KEY_BINDINGS },
 };
 
 export function computeLevelRank(
@@ -157,7 +206,12 @@ export function saveEndlessRun(
 export function loadSettings(): UserSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) {
+      return {
+        ...DEFAULT_SETTINGS,
+        keyBindings: { ...DEFAULT_KEY_BINDINGS },
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
     return {
       masterVolume: parsed.masterVolume ?? DEFAULT_SETTINGS.masterVolume,
@@ -166,9 +220,19 @@ export function loadSettings(): UserSettings {
       reducedMotion: Boolean(parsed.reducedMotion),
       assistSpeed: parsed.assistSpeed ?? DEFAULT_SETTINGS.assistSpeed,
       showGhost: parsed.showGhost ?? DEFAULT_SETTINGS.showGhost,
+      invertGamepadAmp: Boolean(parsed.invertGamepadAmp),
+      invertGamepadFreq: Boolean(parsed.invertGamepadFreq),
+      showPerfHud: Boolean(parsed.showPerfHud),
+      keyBindings: {
+        ...DEFAULT_KEY_BINDINGS,
+        ...(parsed.keyBindings ?? {}),
+      },
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return {
+      ...DEFAULT_SETTINGS,
+      keyBindings: { ...DEFAULT_KEY_BINDINGS },
+    };
   }
 }
 

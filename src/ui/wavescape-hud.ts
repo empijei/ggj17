@@ -1,14 +1,31 @@
 import { LitElement, css, html, svg } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import type { HudSnapshot, WaveShape } from '../types.ts';
+import type { HudSnapshot, KeyBindings, WaveShape } from '../types.ts';
 import { ALL_WAVE_SHAPES } from '../types.ts';
+import { formatKeyCode } from '../engine/storage.ts';
 
-const SHAPE_LABELS: Record<WaveShape, { key: string; name: string }> = {
-  sine: { key: 'H', name: 'SINE' },
-  triangle: { key: 'J', name: 'TRI' },
-  saw: { key: 'K', name: 'SAW' },
-  square: { key: 'L', name: 'SQR' },
+const SHAPE_NAMES: Record<WaveShape, string> = {
+  sine: 'SINE',
+  triangle: 'TRI',
+  saw: 'SAW',
+  square: 'SQR',
+  pulse: 'PWM',
 };
+
+function shapeKeyLabel(shape: WaveShape, kb: KeyBindings): string {
+  switch (shape) {
+    case 'sine':
+      return formatKeyCode(kb.shapeSine);
+    case 'triangle':
+      return formatKeyCode(kb.shapeTriangle);
+    case 'saw':
+      return formatKeyCode(kb.shapeSaw);
+    case 'square':
+      return formatKeyCode(kb.shapeSquare);
+    case 'pulse':
+      return formatKeyCode(kb.shapePulse);
+  }
+}
 
 @customElement('wavescape-hud')
 export class WavescapeHud extends LitElement {
@@ -305,6 +322,36 @@ export class WavescapeHud extends LitElement {
       background: linear-gradient(90deg, #3bf5d0, #57f7ff);
     }
 
+    .meter-fill.flatline {
+      background: linear-gradient(90deg, #3bf5d0, #ffffff);
+    }
+
+    .meter-fill.overheat {
+      background: linear-gradient(90deg, #ff5a5f, #ff9f1c);
+    }
+
+    .meter-fill.harmonic {
+      background: linear-gradient(90deg, #d980ff, #ff6bd6);
+    }
+
+    .pu-overclock {
+      background: rgba(255, 159, 28, 0.25);
+      border: 1px solid rgba(255, 159, 28, 0.8);
+      color: #ffe2a8;
+    }
+
+    .perf-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(10, 13, 24, 0.72);
+      border: 1px solid rgba(59, 245, 208, 0.45);
+      color: #9bfce7;
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.08em;
+    }
+
     .right-controls {
       display: flex;
       align-items: center;
@@ -406,6 +453,8 @@ export class WavescapeHud extends LitElement {
         return svg`<svg viewBox="0 0 24 14"><path d="M1 12 L 12 2 L 12 12 L 23 2"/></svg>`;
       case 'square':
         return svg`<svg viewBox="0 0 24 14"><path d="M1 12 L 1 2 L 12 2 L 12 12 L 23 12 L 23 2"/></svg>`;
+      case 'pulse':
+        return svg`<svg viewBox="0 0 24 14"><path d="M1 12 L 1 2 L 6 2 L 6 12 L 14 12 L 14 2 L 19 2 L 19 12 L 23 12"/></svg>`;
     }
   }
 
@@ -439,8 +488,20 @@ export class WavescapeHud extends LitElement {
         100,
     );
     const focusPct = Math.round(s.focusEnergy * 100);
+    const flatlinePct = Math.round(s.flatlineEnergy * 100);
+    const dutyPct = Math.round((s.wave.dutyCycle ?? 0.28) * 100);
+    const harmPct = Math.round(((s.wave.harmonicMix ?? 0) / 0.62) * 100);
     const recentlyPickedUp = performance.now() - s.lastPickupAt < 260;
     const numStr = String(s.levelIndex).padStart(2, '0');
+    const kb = s.keyBindings;
+    const freqKeys = `${formatKeyCode(kb.freqLeft)}/${formatKeyCode(kb.freqRight)}`;
+    const ampKeys = `${formatKeyCode(kb.ampUp)}/${formatKeyCode(kb.ampDown)}`;
+    const axisKeys = `${formatKeyCode(kb.baselineDown)}/${formatKeyCode(kb.baselineUp)}`;
+    const modKeys = `${formatKeyCode(kb.modDown)}/${formatKeyCode(kb.modUp)}`;
+
+    const visibleShapes = s.permissions.shapes.includes('pulse')
+      ? ALL_WAVE_SHAPES
+      : ALL_WAVE_SHAPES.filter((sh) => sh !== 'pulse');
 
     return html`
       <div class="top-bar">
@@ -451,6 +512,9 @@ export class WavescapeHud extends LitElement {
           </div>
 
           <div class="powerup-row">
+            ${s.overclockActive
+              ? html`<span class="pu-chip pu-overclock">⚡ OVERCLOCK 2×</span>`
+              : null}
             ${s.activePowerUps.shield
               ? html`<span class="pu-chip pu-shield">SHIELD READY</span>`
               : null}
@@ -500,6 +564,9 @@ export class WavescapeHud extends LitElement {
         </div>
 
         <div class="right-group">
+          ${s.showPerfHud
+            ? html`<span class="perf-pill">${s.fps} FPS</span>`
+            : null}
           <div class="pill pickup-badge ${recentlyPickedUp ? 'pop' : ''}">
             <span class="amber-dot"></span>
             <span>${s.collected} / ${s.totalCollectibles}</span>
@@ -524,6 +591,9 @@ export class WavescapeHud extends LitElement {
       </div>
 
       <div class="center-banners">
+        ${s.launchCountdown > 0.05
+          ? html`<div class="checkpoint-banner">SYNCING WAVE // ENGAGE</div>`
+          : null}
         ${s.checkpointBanner
           ? html`<div class="checkpoint-banner">${s.checkpointBanner}</div>`
           : null}
@@ -547,7 +617,7 @@ export class WavescapeHud extends LitElement {
             class="meter-card ${s.permissions.frequency ? '' : 'locked'} ${s.lockedByZone.frequency ? 'jammed' : ''}"
           >
             <div class="meter-head">
-              <span>FREQ (A/D)</span>
+              <span>FREQ (${freqKeys})</span>
               <span>
                 ${s.lockedByZone.frequency
                   ? 'JAMMED'
@@ -563,7 +633,7 @@ export class WavescapeHud extends LitElement {
             class="meter-card ${s.permissions.amplitude ? '' : 'locked'} ${s.lockedByZone.amplitude ? 'jammed' : ''}"
           >
             <div class="meter-head">
-              <span>AMP (W/S)</span>
+              <span>AMP (${ampKeys})</span>
               <span>
                 ${s.lockedByZone.amplitude
                   ? 'JAMMED'
@@ -581,7 +651,7 @@ export class WavescapeHud extends LitElement {
             ? html`
                 <div class="meter-card">
                   <div class="meter-head">
-                    <span>AXIS (Q/E)</span>
+                    <span>AXIS (${axisKeys})</span>
                     <span>${s.wave.baselineY >= 0 ? '+' : ''}${s.wave.baselineY.toFixed(1)}</span>
                   </div>
                   <div class="meter-bar">
@@ -594,11 +664,62 @@ export class WavescapeHud extends LitElement {
               `
             : null}
 
+          ${s.wave.shape === 'pulse'
+            ? html`
+                <div class="meter-card">
+                  <div class="meter-head">
+                    <span>DUTY (${modKeys})</span>
+                    <span>${dutyPct}%</span>
+                  </div>
+                  <div class="meter-bar">
+                    <div
+                      class="meter-fill harmonic"
+                      style="width: ${dutyPct}%"
+                    ></div>
+                  </div>
+                </div>
+              `
+            : s.permissions.harmonicBlend
+              ? html`
+                  <div class="meter-card">
+                    <div class="meter-head">
+                      <span>HARM (${modKeys})</span>
+                      <span>${harmPct}%</span>
+                    </div>
+                    <div class="meter-bar">
+                      <div
+                        class="meter-fill harmonic"
+                        style="width: ${harmPct}%"
+                      ></div>
+                    </div>
+                  </div>
+                `
+              : null}
+
+          ${s.permissions.flatline
+            ? html`
+                <div
+                  class="meter-card ${s.flatlineActive ? 'focus-on' : ''} ${s.flatlineOverheated ? 'jammed' : ''}"
+                >
+                  <div class="meter-head">
+                    <span>FLAT (${formatKeyCode(kb.flatline)})</span>
+                    <span>${s.flatlineOverheated ? 'HEAT' : `${flatlinePct}%`}</span>
+                  </div>
+                  <div class="meter-bar">
+                    <div
+                      class="meter-fill ${s.flatlineOverheated ? 'overheat' : 'flatline'}"
+                      style="width: ${flatlinePct}%"
+                    ></div>
+                  </div>
+                </div>
+              `
+            : null}
+
           ${s.permissions.focus
             ? html`
                 <div class="meter-card ${s.focusActive ? 'focus-on' : ''}">
                   <div class="meter-head">
-                    <span>FOCUS (SHIFT)</span>
+                    <span>FOCUS (${formatKeyCode(kb.focus)})</span>
                     <span>${focusPct}%</span>
                   </div>
                   <div class="meter-bar">
@@ -621,27 +742,26 @@ export class WavescapeHud extends LitElement {
                     ?disabled=${s.phaseInvertCooldown > 0}
                     @click=${() => this.emitAction('phase-invert')}
                   >
-                    <span class="kbd">F</span>
-                    <span>180° INVERT</span>
+                    <span class="kbd">${formatKeyCode(kb.phaseInvert)}</span>
+                    <span>180°</span>
                   </button>
                 </div>
               `
             : null}
 
           <div class="shapes-bar">
-            ${ALL_WAVE_SHAPES.map((shape) => {
+            ${visibleShapes.map((shape) => {
               const unlocked = s.permissions.shapes.includes(shape);
               const active = s.wave.shape === shape;
-              const meta = SHAPE_LABELS[shape];
               return html`
                 <button
                   class="shape-btn ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}"
                   ?disabled=${!unlocked}
                   @click=${() => this.onSelectShape(shape, unlocked)}
                 >
-                  <span class="kbd">${meta.key}</span>
+                  <span class="kbd">${shapeKeyLabel(shape, kb)}</span>
                   ${this.renderShapeIcon(shape)}
-                  <span>${meta.name}</span>
+                  <span>${SHAPE_NAMES[shape]}</span>
                 </button>
               `;
             })}

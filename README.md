@@ -1,6 +1,6 @@
 # WAVESCAPE
 
-A full web rebuild and expansion of **Wavescape**, originally created in 48 hours for Global Game Jam 2017 (legacy Unity source preserved in [`old/`](./old/), original repo at https://codeberg.org/silverweed/ggj17).
+A full web rebuild and expansion of **Wavescape**, originally created in 48 hours for [Global Game Jam 2017](https://globalgamejam.org/2017/games/wavescape-0) (local winner for the *"Most Original Idea"* award; legacy Unity source preserved in [`old/`](./old/), original repo at https://codeberg.org/silverweed/ggj17).
 
 Built with **Pure Lit** (Web Components), **PixiJS** (WebGL/Canvas rendering), **TypeScript**, and a **fully procedural Web Audio API synthesizer** whose music reacts live to your wave's frequency, amplitude, and waveform shape.
 
@@ -41,3 +41,16 @@ npm test           # Run native Node TypeScript unit tests
 npm run typecheck  # Strict TypeScript check
 npm run build      # Typecheck + minified production bundle in dist/
 ```
+
+## Original GGJ '17 Credits
+
+Originally created in 48 hours for Global Game Jam 2017 by **Prototo Team** (*local winner for the "Most Original Idea" award*):
+
+- Ilaria Cislaghi
+- Francesco Komauli
+- Giacomo Parolini
+- Elisa Ragazzini
+- Alberto Vismara
+- Roberto Clapis
+
+Links: [Global Game Jam 2017 Game Page](https://globalgamejam.org/2017/games/wavescape-0) · [Original Repository](https://codeberg.org/silverweed/ggj17)

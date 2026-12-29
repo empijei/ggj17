@@ -5,6 +5,18 @@ import { getTodayDateKey } from '../levels/endlessGenerator.ts';
 
 const TITLE_LETTERS = 'WAVESCAPE'.split('');
 
+const ORIGINAL_TEAM = [
+  'Ilaria Cislaghi',
+  'Francesco Komauli',
+  'Giacomo Parolini',
+  'Elisa Ragazzini',
+  'Alberto Vismara',
+  'Roberto Clapis',
+] as const;
+
+const GGJ17_URL = 'https://globalgamejam.org/2017/games/wavescape-0';
+const ORIGINAL_REPO_URL = 'https://codeberg.org/silverweed/ggj17';
+
 function hexColor(c: number): string {
   return `#${c.toString(16).padStart(6, '0')}`;
 }
@@ -29,7 +41,17 @@ export class WavescapeMenu extends LitElement {
   @state()
   private unlockAll = false;
 
+  @state()
+  private showCredits = false;
+
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (this.showCredits) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.showCredits = false;
+      }
+      return;
+    }
     if (e.code === 'ArrowRight') {
       e.preventDefault();
       this.selectRelative(1);
@@ -127,10 +149,10 @@ export class WavescapeMenu extends LitElement {
       color: #9bfce7;
     }
 
-    .settings-btn {
+    .settings-btn,
+    .credits-btn {
       position: absolute;
       top: 18px;
-      right: 18px;
       cursor: pointer;
       padding: 6px 11px;
       border-radius: 999px;
@@ -144,7 +166,16 @@ export class WavescapeMenu extends LitElement {
       text-transform: uppercase;
     }
 
-    .settings-btn:hover {
+    .settings-btn {
+      right: 18px;
+    }
+
+    .credits-btn {
+      left: 18px;
+    }
+
+    .settings-btn:hover,
+    .credits-btn:hover {
       background: rgba(87, 247, 255, 0.18);
       border-color: rgba(87, 247, 255, 0.55);
     }
@@ -478,7 +509,155 @@ export class WavescapeMenu extends LitElement {
     .audio-note {
       margin-top: 10px;
       font-size: 10.5px;
-      color: rgba(242, 246, 255, 0.5);
+      color: rgba(242, 246, 255, 0.52);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .footer-link {
+      color: #6ff7e4;
+      text-decoration: none;
+      font-weight: 600;
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+      font-size: inherit;
+      cursor: pointer;
+    }
+
+    .footer-link:hover {
+      color: #ffffff;
+      text-decoration: underline;
+    }
+
+    .credits-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(6, 8, 18, 0.72);
+      backdrop-filter: blur(8px);
+    }
+
+    .credits-modal {
+      width: min(460px, 100%);
+      padding: 24px 26px 22px;
+      border-radius: 20px;
+      background: rgba(12, 16, 30, 0.96);
+      border: 1px solid rgba(87, 247, 255, 0.28);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.62);
+      text-align: center;
+      animation: cardIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .credits-eyebrow {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #3bf5d0;
+      margin-bottom: 6px;
+    }
+
+    .credits-title {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .credits-sub {
+      font-size: 12px;
+      line-height: 1.5;
+      color: rgba(242, 246, 255, 0.72);
+      margin-bottom: 16px;
+    }
+
+    .team-list {
+      list-style: none;
+      margin: 0 0 18px;
+      padding: 12px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .team-member {
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: rgba(244, 247, 251, 0.92);
+    }
+
+    .credits-links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .ext-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid rgba(59, 245, 208, 0.45);
+      background: rgba(59, 245, 208, 0.12);
+      color: #9bfce7;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-decoration: none;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+
+    .ext-link:hover {
+      background: rgba(59, 245, 208, 0.24);
+      border-color: rgba(87, 247, 255, 0.8);
+      color: #ffffff;
+    }
+
+    .ext-link.secondary {
+      border-color: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(242, 246, 255, 0.85);
+    }
+
+    .ext-link.secondary:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.4);
+      color: #ffffff;
+    }
+
+    .close-credits-btn {
+      cursor: pointer;
+      padding: 8px 20px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.07);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .close-credits-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
     }
   `;
 
@@ -528,6 +707,15 @@ export class WavescapeMenu extends LitElement {
 
     return html`
       <div class="card">
+        <button
+          class="credits-btn"
+          @click=${() => {
+            this.showCredits = true;
+          }}
+        >
+          ✦ Credits
+        </button>
+
         <button
           class="settings-btn"
           @click=${() => this.emit('open-settings')}
@@ -708,9 +896,83 @@ export class WavescapeMenu extends LitElement {
         </div>
 
         <div class="audio-note">
-          Pure Lit + PixiJS + Procedural Web Audio • Keyboard, Gamepad &amp; Touch
+          <span>Original GGJ '17 by Prototo Team</span>
+          <span>•</span>
+          <a
+            class="footer-link"
+            href=${GGJ17_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            >GGJ '17 Page ↗</a
+          >
+          <span>•</span>
+          <button
+            class="footer-link"
+            @click=${() => {
+              this.showCredits = true;
+            }}
+          >
+            Credits
+          </button>
         </div>
       </div>
+
+      ${this.showCredits
+        ? html`
+            <div
+              class="credits-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Original Development Team Credits"
+              @click=${(e: Event) => {
+                if (e.target === e.currentTarget) this.showCredits = false;
+              }}
+            >
+              <div class="credits-modal">
+                <div class="credits-eyebrow">Global Game Jam 2017</div>
+                <h2 class="credits-title">Prototo Team</h2>
+                <p class="credits-sub">
+                  Original <em>Wavescape</em> created in 48 hours for GGJ '17
+                  — local winner for the “Most Original Idea” award.
+                </p>
+
+                <ul class="team-list">
+                  ${ORIGINAL_TEAM.map(
+                    (name) => html`<li class="team-member">${name}</li>`,
+                  )}
+                </ul>
+
+                <div class="credits-links">
+                  <a
+                    class="ext-link"
+                    href=${GGJ17_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    GGJ '17 Game Page ↗
+                  </a>
+                  <a
+                    class="ext-link secondary"
+                    href=${ORIGINAL_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Original Repo ↗
+                  </a>
+                </div>
+
+                <button
+                  class="close-credits-btn"
+                  @click=${() => {
+                    this.showCredits = false;
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          `
+        : null}
     `;
   }
 }

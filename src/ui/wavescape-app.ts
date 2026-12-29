@@ -51,8 +51,12 @@ export class WavescapeApp extends LitElement {
   private showSettings = false;
 
   @state()
+  private showRestartConfirm = false;
+
+  @state()
   private customLevel: LevelDef = createStarterCustomLevel();
 
+  private restartConfirmFromPaused = false;
   private unlockAllLast = false;
   private engine = new GameEngine(LEVELS[0], LEVELS.length > 1);
   private renderer = new PixiWaveRenderer();
@@ -75,6 +79,99 @@ export class WavescapeApp extends LitElement {
       inset: 0;
       width: 100%;
       height: 100%;
+    }
+
+    .confirm-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(6, 9, 20, 0.74);
+      backdrop-filter: blur(10px);
+    }
+
+    .confirm-dialog {
+      width: min(390px, 100%);
+      padding: 26px 26px 22px;
+      border-radius: 20px;
+      background: rgba(11, 15, 28, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      text-align: center;
+      color: #f4f7fb;
+    }
+
+    .confirm-kicker {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #ff7a90;
+      margin-bottom: 6px;
+    }
+
+    .confirm-title {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .confirm-text {
+      font-size: 13px;
+      line-height: 1.5;
+      color: rgba(242, 246, 255, 0.74);
+      margin-bottom: 20px;
+    }
+
+    .confirm-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .confirm-btn {
+      cursor: pointer;
+      padding: 11px 16px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      transition: transform 110ms ease, filter 110ms ease, background 120ms ease;
+    }
+
+    .confirm-cancel {
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f2f6ff;
+    }
+
+    .confirm-cancel:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .confirm-restart {
+      border: none;
+      background: linear-gradient(135deg, #ff5d7a, #ff8764);
+      color: #16070d;
+    }
+
+    .confirm-restart:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    .confirm-hint {
+      margin-top: 12px;
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      color: rgba(242, 246, 255, 0.45);
     }
   `;
 
@@ -104,6 +201,7 @@ export class WavescapeApp extends LitElement {
           );
         }
       },
+      () => this.requestRestartConfirmation(),
     );
     this.engine.startLoop();
 
@@ -120,8 +218,52 @@ export class WavescapeApp extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener('keydown', this.onConfirmKeyDown, true);
     this.engine.stopLoop();
     this.renderer.destroy();
+  }
+
+  private readonly onConfirmKeyDown = (e: KeyboardEvent): void => {
+    if (!this.showRestartConfirm) return;
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cancelRestartConfirmation();
+    } else if (e.code === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.confirmRestart();
+    }
+  };
+
+  private requestRestartConfirmation(): void {
+    if (this.showSettings || this.showRestartConfirm) return;
+    const screen = this.hud?.screen;
+    if (screen !== 'playing' && screen !== 'paused') return;
+
+    this.restartConfirmFromPaused = screen === 'paused';
+    if (screen === 'playing') {
+      this.engine.setPaused(true);
+    }
+    this.engine.input.setCaptureSuppressed(true);
+    this.showRestartConfirm = true;
+    window.addEventListener('keydown', this.onConfirmKeyDown, true);
+  }
+
+  private cancelRestartConfirmation(): void {
+    window.removeEventListener('keydown', this.onConfirmKeyDown, true);
+    this.showRestartConfirm = false;
+    this.engine.input.setCaptureSuppressed(false);
+    if (!this.restartConfirmFromPaused) {
+      this.engine.setPaused(false);
+    }
+  }
+
+  private confirmRestart(): void {
+    window.removeEventListener('keydown', this.onConfirmKeyDown, true);
+    this.showRestartConfirm = false;
+    this.engine.input.setCaptureSuppressed(false);
+    this.engine.restartFromStart();
   }
 
   private onSelectLevel(index: number): void {
@@ -274,12 +416,18 @@ export class WavescapeApp extends LitElement {
           `
         : null}
 
-      ${screen === 'paused' || screen === 'complete'
+      ${(screen === 'paused' || screen === 'complete') && !this.showRestartConfirm
         ? html`
             <wavescape-overlay
               .snapshot=${this.hud}
               @resume=${() => this.engine.setPaused(false)}
-              @restart=${() => this.engine.restartFromStart()}
+              @restart=${() => {
+                if (screen === 'paused') {
+                  this.requestRestartConfirmation();
+                } else {
+                  this.engine.restartFromStart();
+                }
+              }}
               @next-level=${() => this.onNextLevel()}
               @back-to-editor=${() => this.engine.enterEditorScreen()}
               @open-settings=${() => {
@@ -289,6 +437,49 @@ export class WavescapeApp extends LitElement {
                 this.onChangeSpeed(e.detail)}
               @menu=${() => this.engine.returnToMenu()}
             ></wavescape-overlay>
+          `
+        : null}
+
+      ${this.showRestartConfirm
+        ? html`
+            <div
+              class="confirm-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Confirm Restart"
+              @click=${(e: Event) => {
+                if (e.target === e.currentTarget) {
+                  this.cancelRestartConfirmation();
+                }
+              }}
+            >
+              <div class="confirm-dialog">
+                <div class="confirm-kicker">Confirm Action</div>
+                <h2 class="confirm-title">
+                  ${this.hud?.isEndless ? 'Restart Run?' : 'Restart Level?'}
+                </h2>
+                <p class="confirm-text">
+                  ${this.hud?.isEndless
+                    ? 'Start a fresh run from the beginning? Your current score and distance will be reset.'
+                    : 'Restart from the beginning? Current checkpoint progress in this run will be lost.'}
+                </p>
+                <div class="confirm-actions">
+                  <button
+                    class="confirm-btn confirm-cancel"
+                    @click=${() => this.cancelRestartConfirmation()}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    class="confirm-btn confirm-restart"
+                    @click=${() => this.confirmRestart()}
+                  >
+                    Restart
+                  </button>
+                </div>
+                <div class="confirm-hint">Enter to restart • Esc to cancel</div>
+              </div>
+            </div>
           `
         : null}
 

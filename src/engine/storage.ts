@@ -37,7 +37,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   flatline: 'KeyC',
   overclock: 'KeyB',
   pause: 'Space',
-  restart: 'KeyR',
+  restart: 'Backspace',
 };
 
 export function formatKeyCode(code: string): string {
@@ -48,6 +48,7 @@ export function formatKeyCode(code: string): string {
     ShiftLeft: 'SHIFT',
     ShiftRight: 'R-SHIFT',
     Space: 'SPACE',
+    Backspace: 'BACKSPACE',
     Escape: 'ESC',
     ArrowUp: '↑',
     ArrowDown: '↓',

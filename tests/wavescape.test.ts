@@ -116,6 +116,8 @@ test('key binding defaults and human-readable key labels work', () => {
   assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.shapePulse), ';');
   assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.flatline), 'C');
   assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.focus), 'SHIFT');
+  assert.equal(DEFAULT_KEY_BINDINGS.restart, 'Backspace');
+  assert.equal(formatKeyCode(DEFAULT_KEY_BINDINGS.restart), 'BACKSPACE');
 });
 
 test('oriented rectangle (OBB) and circle collision accuracy', () => {

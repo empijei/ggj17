@@ -30,7 +30,7 @@ Built with **Pure Lit** (Web Components), **PixiJS** (WebGL/Canvas rendering), *
 | Overclock Speed Boost | Hold `B` | Hold `RT` |
 | Baseline / DC Offset Shift | `Q / E` | Right Stick `↑ / ↓` |
 | PWM Duty Cycle / Harmonic Blend | `Z / X` | `D-Pad ← / →` |
-| Pause / Quick Restart | `Space` or `Esc` / `R` | `Start` / `Select` |
+| Pause / Quick Restart | `Space` or `Esc` / `Backspace` | `Start` / `Select` |
 
 ## Development
 

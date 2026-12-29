@@ -255,6 +255,7 @@ export class GameEngine {
 
   private onHudUpdate?: (snapshot: HudSnapshot) => void;
   private onRender?: (state: RenderState) => void;
+  private onRestartRequest?: () => void;
   private onLevelComplete?: (result: {
     levelId: string;
     isEndless: boolean;
@@ -380,10 +381,12 @@ export class GameEngine {
     onRender: (state: RenderState) => void,
     onHudUpdate: (snapshot: HudSnapshot) => void,
     onLevelComplete?: GameEngine['onLevelComplete'],
+    onRestartRequest?: () => void,
   ): void {
     this.onRender = onRender;
     this.onHudUpdate = onHudUpdate;
     this.onLevelComplete = onLevelComplete;
+    this.onRestartRequest = onRestartRequest;
   }
 
   applySettings(settings: UserSettings): void {
@@ -594,13 +597,16 @@ export class GameEngine {
       }
     }
 
-    if (
-      frame.restartPressed &&
-      (this.screen === 'playing' ||
-        this.screen === 'paused' ||
-        this.screen === 'complete')
-    ) {
-      this.restartFromStart();
+    if (frame.restartPressed) {
+      if (this.screen === 'complete') {
+        this.restartFromStart();
+      } else if (this.screen === 'playing' || this.screen === 'paused') {
+        if (this.onRestartRequest) {
+          this.onRestartRequest();
+        } else {
+          this.restartFromStart();
+        }
+      }
     }
 
     if (this.screen === 'menu') {

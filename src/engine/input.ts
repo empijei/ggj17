@@ -92,7 +92,8 @@ export class InputManager {
       e.code === 'ArrowDown' ||
       e.code === 'ArrowLeft' ||
       e.code === 'ArrowRight' ||
-      e.code === 'Space'
+      e.code === 'Space' ||
+      e.code === 'Backspace'
     ) {
       e.preventDefault();
     }

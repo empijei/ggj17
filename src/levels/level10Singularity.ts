@@ -77,6 +77,8 @@ export const LEVEL_10_SINGULARITY: LevelDef = {
         'Everything you learned comes together: Shapes (H-L, ;), Flatline (C), Invert (F), Focus (Shift), Axis (Q/E), Boost (B)!',
       hintGamepad:
         'Everything comes together: Shapes, Flatline (RB), Invert (LB), Focus (LT), Axis (R-Stick), Boost (RT)!',
+      hintTouch:
+        'Pinch ↔ Freq / ↕ Amp • Drag or Left Rail Axis • Bottom-Left 180°/FOCUS/FLAT/BOOST • Bottom-Right Shapes!',
       action: 'timed',
     },
   ],

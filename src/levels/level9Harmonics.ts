@@ -74,6 +74,8 @@ export const LEVEL_9_HARMONICS: LevelDef = {
         'Hold Z / X to dial the secondary harmonic overtone in or out — sculpt complex double-peaked waves!',
       hintGamepad:
         'Hold D-Pad Left/Right to dial the secondary harmonic overtone in or out!',
+      hintTouch:
+        'Slide the HARM bar bottom-left to dial the secondary harmonic overtone in or out!',
       action: 'harmonic',
     },
     {
@@ -84,6 +86,8 @@ export const LEVEL_9_HARMONICS: LevelDef = {
         'Hold B to engage Overclock speed boost — doubles your Focus recharge rate for aggressive bursts!',
       hintGamepad:
         'Hold RT to engage Overclock speed boost — doubles your Focus recharge rate!',
+      hintTouch:
+        'Hold ⚡ BOOST bottom-left to engage Overclock speed — doubles Focus recharge rate!',
       action: 'overclock',
     },
   ],

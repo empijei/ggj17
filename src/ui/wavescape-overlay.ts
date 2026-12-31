@@ -19,6 +19,9 @@ export class WavescapeOverlay extends LitElement {
       padding: 24px;
       background: rgba(8, 10, 22, 0.62);
       backdrop-filter: blur(8px);
+      overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
     }
 
     .panel {

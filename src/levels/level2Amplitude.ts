@@ -61,6 +61,8 @@ export const LEVEL_2_AMPLITUDE: LevelDef = {
         'Hold SHIFT anytime to slow time using Focus energy (recharged by nodes & near-misses)',
       hintGamepad:
         'Hold LT anytime to slow time using Focus energy (recharged by nodes & near-misses)',
+      hintTouch:
+        'Hold FOCUS bottom-left anytime to slow time using Focus energy (recharged by nodes & near-misses)',
       action: 'focus',
     },
     {

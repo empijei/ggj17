@@ -197,6 +197,7 @@ export interface TutorialPromptDef {
   title: string;
   hintKeyboard: string;
   hintGamepad: string;
+  hintTouch?: string;
   action:
     | 'frequency'
     | 'amplitude'
@@ -359,7 +360,7 @@ export interface HudSnapshot {
   activeZoneLabel: string | null;
   assistSpeed: number;
   muted: boolean;
-  activeInputDevice: 'keyboard' | 'gamepad' | 'pointer';
+  activeInputDevice: 'keyboard' | 'gamepad' | 'touch' | 'pointer';
   activeTutorial: TutorialPromptDef | null;
   checkpointBanner: string | null;
   lastPickupAt: number;

@@ -20,12 +20,22 @@ export interface InputFrame {
   flatlineHeld: boolean;
   /** Continuous Overclock speed boost hold (B / Gamepad RT) */
   overclockHeld: boolean;
+  /** Direct normalized vertical pinch delta (+ = spread out / raise amp) */
+  pinchAmplitudeDelta: number;
+  /** Direct normalized horizontal pinch delta (+ = spread out / lower freq) */
+  pinchFrequencyDelta: number;
+  /** Direct normalized single-finger vertical drag delta for baseline shift */
+  touchBaselineDelta: number;
+  /** Direct target baseline Y from interactive AXIS rail */
+  requestedBaselineY: number | null;
+  /** Direct normalized [0..1] modulation target from DUTY/HARM slider */
+  requestedModNormalized: number | null;
   /** Edge-triggered pause request */
   pausePressed: boolean;
   /** Edge-triggered quick restart request */
   restartPressed: boolean;
   /** Most recently used input device for adaptive tutorial glyphs */
-  activeDevice: 'keyboard' | 'gamepad' | 'pointer';
+  activeDevice: 'keyboard' | 'gamepad' | 'touch' | 'pointer';
 }
 
 const DIGIT_TO_SHAPE: Record<string, WaveShape> = {
@@ -51,10 +61,25 @@ export class InputManager {
   private prevGamepadRestart = false;
   private prevGamepadInvert = false;
   private prevGamepadButtons = [false, false, false, false, false];
-  private activeDevice: 'keyboard' | 'gamepad' | 'pointer' = 'keyboard';
+  private activeDevice: 'keyboard' | 'gamepad' | 'touch' | 'pointer' =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches
+      ? 'touch'
+      : 'keyboard';
 
   private pointerAmpAxis = 0;
   private pointerFreqAxis = 0;
+
+  private uiFocusHeld = false;
+  private uiFlatlineHeld = false;
+  private uiOverclockHeld = false;
+
+  private pendingPinchAmpDelta = 0;
+  private pendingPinchFreqDelta = 0;
+  private pendingTouchBaselineDelta = 0;
+  private requestedBaselineY: number | null = null;
+  private requestedModNormalized: number | null = null;
 
   setConfig(
     bindings: KeyBindings,
@@ -138,9 +163,29 @@ export class InputManager {
 
   private readonly onBlur = (): void => {
     this.keys.clear();
+    this.clearTransientControls();
+  };
+
+  clearTransientControls(): void {
     this.pointerAmpAxis = 0;
     this.pointerFreqAxis = 0;
-  };
+    this.uiFocusHeld = false;
+    this.uiFlatlineHeld = false;
+    this.uiOverclockHeld = false;
+    this.pendingPinchAmpDelta = 0;
+    this.pendingPinchFreqDelta = 0;
+    this.pendingTouchBaselineDelta = 0;
+    this.requestedBaselineY = null;
+    this.requestedModNormalized = null;
+    this.queuedShape = null;
+    this.phaseInvertQueued = false;
+    this.pauseQueued = false;
+    this.restartQueued = false;
+  }
+
+  getActiveDevice(): 'keyboard' | 'gamepad' | 'touch' | 'pointer' {
+    return this.activeDevice;
+  }
 
   attach(): void {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
@@ -154,13 +199,57 @@ export class InputManager {
     window.removeEventListener('blur', this.onBlur);
   }
 
-  requestShapeFromUI(shape: WaveShape): void {
-    this.activeDevice = 'pointer';
+  markTouchActive(): void {
+    this.activeDevice = 'touch';
+  }
+
+  addTouchPinchDelta(pinchXNorm: number, pinchYNorm: number): void {
+    if (pinchXNorm !== 0 || pinchYNorm !== 0) {
+      this.activeDevice = 'touch';
+    }
+    this.pendingPinchFreqDelta += pinchXNorm;
+    this.pendingPinchAmpDelta += pinchYNorm;
+  }
+
+  addTouchBaselineDelta(baselineNorm: number): void {
+    if (baselineNorm !== 0) {
+      this.activeDevice = 'touch';
+    }
+    this.pendingTouchBaselineDelta += baselineNorm;
+  }
+
+  setFocusFromUI(held: boolean, isTouch = false): void {
+    if (held) this.activeDevice = isTouch ? 'touch' : 'pointer';
+    this.uiFocusHeld = held;
+  }
+
+  setFlatlineFromUI(held: boolean, isTouch = false): void {
+    if (held) this.activeDevice = isTouch ? 'touch' : 'pointer';
+    this.uiFlatlineHeld = held;
+  }
+
+  setOverclockFromUI(held: boolean, isTouch = false): void {
+    if (held) this.activeDevice = isTouch ? 'touch' : 'pointer';
+    this.uiOverclockHeld = held;
+  }
+
+  setBaselineTargetFromUI(baselineY: number, isTouch = false): void {
+    this.activeDevice = isTouch ? 'touch' : 'pointer';
+    this.requestedBaselineY = baselineY;
+  }
+
+  setModTargetFromUI(normalized: number, isTouch = false): void {
+    this.activeDevice = isTouch ? 'touch' : 'pointer';
+    this.requestedModNormalized = normalized;
+  }
+
+  requestShapeFromUI(shape: WaveShape, isTouch = false): void {
+    this.activeDevice = isTouch ? 'touch' : 'pointer';
     this.queuedShape = shape;
   }
 
-  requestPhaseInvertFromUI(): void {
-    this.activeDevice = 'pointer';
+  requestPhaseInvertFromUI(isTouch = false): void {
+    this.activeDevice = isTouch ? 'touch' : 'pointer';
     this.phaseInvertQueued = true;
   }
 
@@ -182,6 +271,7 @@ export class InputManager {
     if (this.keys.has(this.bindings.freqLeft) || this.keys.has('ArrowLeft')) freq -= 1;
 
     let focusHeld =
+      this.uiFocusHeld ||
       this.keys.has(this.bindings.focus) ||
       (this.bindings.focus === 'ShiftLeft' && this.keys.has('ShiftRight'));
 
@@ -193,8 +283,21 @@ export class InputManager {
     if (this.keys.has(this.bindings.modUp)) modAxis += 1;
     if (this.keys.has(this.bindings.modDown)) modAxis -= 1;
 
-    let flatlineHeld = this.keys.has(this.bindings.flatline);
-    let overclockHeld = this.keys.has(this.bindings.overclock);
+    let flatlineHeld = this.uiFlatlineHeld || this.keys.has(this.bindings.flatline);
+    let overclockHeld =
+      this.uiOverclockHeld || this.keys.has(this.bindings.overclock);
+
+    const pinchAmplitudeDelta = this.pendingPinchAmpDelta;
+    const pinchFrequencyDelta = this.pendingPinchFreqDelta;
+    const touchBaselineDelta = this.pendingTouchBaselineDelta;
+    const requestedBaselineY = this.requestedBaselineY;
+    const requestedModNormalized = this.requestedModNormalized;
+
+    this.pendingPinchAmpDelta = 0;
+    this.pendingPinchFreqDelta = 0;
+    this.pendingTouchBaselineDelta = 0;
+    this.requestedBaselineY = null;
+    this.requestedModNormalized = null;
 
     let shape = this.queuedShape;
     this.queuedShape = null;
@@ -309,6 +412,11 @@ export class InputManager {
       modAxis,
       flatlineHeld,
       overclockHeld,
+      pinchAmplitudeDelta,
+      pinchFrequencyDelta,
+      touchBaselineDelta,
+      requestedBaselineY,
+      requestedModNormalized,
       pausePressed,
       restartPressed,
       activeDevice: this.activeDevice,

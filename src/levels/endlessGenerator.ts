@@ -500,6 +500,8 @@ export function createEndlessLevelDef(isDaily: boolean): {
           'All tools unlocked: A/D Freq • W/S Amp • H/J/K/L Shapes • F Invert • Shift Focus • Q/E Rail Shift',
         hintGamepad:
           'All tools unlocked: Stick Freq/Amp • A/B/X/Y Shapes • LB Invert • LT Focus',
+        hintTouch:
+          'Pinch ↔ Freq / ↕ Amp • Drag/Rail Axis • Tap Shapes • Hold FOCUS / FLAT / BOOST • Tap 180°',
         action: 'timed',
       },
     ],

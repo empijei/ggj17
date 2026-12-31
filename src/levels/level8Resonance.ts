@@ -70,6 +70,8 @@ export const LEVEL_8_RESONANCE: LevelDef = {
         'Pulsing Lasers charge up and fire to the beat — cross while dim, or hold SHIFT (Focus) to time your gap!',
       hintGamepad:
         'Pulsing Lasers fire to the beat — cross while dim, or hold LT (Focus) to time your gap!',
+      hintTouch:
+        'Pulsing Lasers fire to the beat — cross while dim, or hold FOCUS bottom-left to time your gap!',
       action: 'timed',
     },
     {

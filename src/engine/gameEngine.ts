@@ -26,6 +26,7 @@ import {
   evaluateWaveSlopeAngle,
 } from '../wave/waveMath.ts';
 import { InputManager } from './input.ts';
+import { applyPinchAmplitude, applyPinchFrequency } from './touchGestures.ts';
 import { ProceduralAudioEngine } from '../audio/proceduralAudio.ts';
 import { DEFAULT_SETTINGS } from './storage.ts';
 import { sampleGhostAtX, type GhostPose } from './ghost.ts';
@@ -206,8 +207,16 @@ export class GameEngine {
   private elapsedSeconds = 0;
   private worldTime = 0;
   private lastPickupAt = 0;
-  private activeInputDevice: 'keyboard' | 'gamepad' | 'pointer' = 'keyboard';
+  private activeInputDevice: 'keyboard' | 'gamepad' | 'touch' | 'pointer' =
+    'keyboard';
   private smoothedFps = 60;
+
+  // Engine-level buffers for frame-rate independent direct touch deltas & targets
+  private pendingPinchAmpDelta = 0;
+  private pendingPinchFreqDelta = 0;
+  private pendingTouchBaselineDelta = 0;
+  private pendingBaselineTarget: number | null = null;
+  private pendingModTarget: number | null = null;
 
   // Pre-allocated zero-GC object pools for trail, bursts, and teleport flashes
   private trailPool: TrailPoint[] = Array.from({ length: TRAIL_POOL_SIZE }, () => ({
@@ -274,6 +283,7 @@ export class GameEngine {
     this.hasNextLevel = hasNextLevel;
     this.wave = this.makeInitialWave(level);
     this.permissions = this.clonePermissions(level.initialPermissions);
+    this.activeInputDevice = this.input.getActiveDevice();
     this.resetLevelEntities();
   }
 
@@ -418,8 +428,18 @@ export class GameEngine {
     this.emitHud();
   }
 
+  private clearPendingDirectInputs(): void {
+    this.pendingPinchAmpDelta = 0;
+    this.pendingPinchFreqDelta = 0;
+    this.pendingTouchBaselineDelta = 0;
+    this.pendingBaselineTarget = null;
+    this.pendingModTarget = null;
+  }
+
   enterEditorScreen(): void {
     this.screen = 'editor';
+    this.input.clearTransientControls();
+    this.clearPendingDirectInputs();
     this.audio.setPaused(true);
     this.emitHud();
   }
@@ -487,6 +507,8 @@ export class GameEngine {
     }
 
     this.screen = 'playing';
+    this.input.clearTransientControls();
+    this.clearPendingDirectInputs();
     this.launchCountdown = LAUNCH_COUNTDOWN_DURATION;
     this.audio.unlock();
     this.audio.setVolumes(
@@ -512,6 +534,8 @@ export class GameEngine {
   returnToMenu(): void {
     this.screen = 'menu';
     this.endlessGen = null;
+    this.input.clearTransientControls();
+    this.clearPendingDirectInputs();
     this.wave = this.makeInitialWave(this.level);
     this.permissions = this.clonePermissions(this.level.initialPermissions);
     this.resetLevelEntities();
@@ -522,6 +546,10 @@ export class GameEngine {
   setPaused(paused: boolean): void {
     if (this.screen !== 'playing' && this.screen !== 'paused') return;
     this.screen = paused ? 'paused' : 'playing';
+    if (paused) {
+      this.input.clearTransientControls();
+      this.clearPendingDirectInputs();
+    }
     this.audio.setPaused(paused);
     this.emitHud();
   }
@@ -532,14 +560,39 @@ export class GameEngine {
     this.emitHud();
   }
 
-  selectShapeFromUI(shape: WaveShape): void {
+  selectShapeFromUI(shape: WaveShape, isTouch = false): void {
     if (this.screen !== 'playing') return;
-    this.input.requestShapeFromUI(shape);
+    this.input.requestShapeFromUI(shape, isTouch);
   }
 
-  triggerPhaseInvertFromUI(): void {
+  triggerPhaseInvertFromUI(isTouch = false): void {
     if (this.screen !== 'playing') return;
-    this.input.requestPhaseInvertFromUI();
+    this.input.requestPhaseInvertFromUI(isTouch);
+  }
+
+  setFocusFromUI(held: boolean, isTouch = false): void {
+    if (held && this.screen !== 'playing') return;
+    this.input.setFocusFromUI(held, isTouch);
+  }
+
+  setFlatlineFromUI(held: boolean, isTouch = false): void {
+    if (held && this.screen !== 'playing') return;
+    this.input.setFlatlineFromUI(held, isTouch);
+  }
+
+  setOverclockFromUI(held: boolean, isTouch = false): void {
+    if (held && this.screen !== 'playing') return;
+    this.input.setOverclockFromUI(held, isTouch);
+  }
+
+  setBaselineFromUI(baselineY: number, isTouch = false): void {
+    if (this.screen !== 'playing') return;
+    this.input.setBaselineTargetFromUI(baselineY, isTouch);
+  }
+
+  setModNormalizedFromUI(normalized: number, isTouch = false): void {
+    if (this.screen !== 'playing') return;
+    this.input.setModTargetFromUI(normalized, isTouch);
   }
 
   private ensureEndlessChunksAhead(): void {
@@ -584,6 +637,20 @@ export class GameEngine {
     }
     const frame = this.input.poll();
     this.activeInputDevice = frame.activeDevice;
+
+    if (this.screen !== 'playing') {
+      this.clearPendingDirectInputs();
+    } else {
+      this.pendingPinchAmpDelta += frame.pinchAmplitudeDelta;
+      this.pendingPinchFreqDelta += frame.pinchFrequencyDelta;
+      this.pendingTouchBaselineDelta += frame.touchBaselineDelta;
+      if (frame.requestedBaselineY !== null) {
+        this.pendingBaselineTarget = frame.requestedBaselineY;
+      }
+      if (frame.requestedModNormalized !== null) {
+        this.pendingModTarget = frame.requestedModNormalized;
+      }
+    }
 
     if (this.screen === 'editor') {
       return;
@@ -631,6 +698,13 @@ export class GameEngine {
 
     this.accumulator += realDt;
     while (this.accumulator >= FIXED_DT) {
+      frame.pinchAmplitudeDelta = this.pendingPinchAmpDelta;
+      frame.pinchFrequencyDelta = this.pendingPinchFreqDelta;
+      frame.touchBaselineDelta = this.pendingTouchBaselineDelta;
+      frame.requestedBaselineY = this.pendingBaselineTarget;
+      frame.requestedModNormalized = this.pendingModTarget;
+      this.clearPendingDirectInputs();
+
       this.stepSimulation(FIXED_DT, frame);
       frame.requestedShape = null;
       frame.phaseInvertPressed = false;
@@ -829,48 +903,81 @@ export class GameEngine {
 
     // 1. Apply player wave controls (respecting Lock Fields!)
     const { limits } = this.level;
-    if (
-      this.permissions.amplitude &&
-      !zoneLocks.amplitude &&
-      Math.abs(frame.amplitudeAxis) > 0.01
-    ) {
-      this.wave.amplitude = clamp(
-        this.wave.amplitude + frame.amplitudeAxis * AMP_CHANGE_SPEED * dt,
-        limits.minAmplitude,
-        limits.maxAmplitude,
-      );
+    if (this.permissions.amplitude && !zoneLocks.amplitude) {
+      if (Math.abs(frame.amplitudeAxis) > 0.01) {
+        this.wave.amplitude = clamp(
+          this.wave.amplitude + frame.amplitudeAxis * AMP_CHANGE_SPEED * dt,
+          limits.minAmplitude,
+          limits.maxAmplitude,
+        );
+      }
+      if (Math.abs(frame.pinchAmplitudeDelta) > 1e-5) {
+        this.wave.amplitude = applyPinchAmplitude(
+          this.wave.amplitude,
+          frame.pinchAmplitudeDelta,
+          limits.minAmplitude,
+          limits.maxAmplitude,
+        );
+      }
     }
 
-    if (
-      this.permissions.frequency &&
-      !zoneLocks.frequency &&
-      Math.abs(frame.frequencyAxis) > 0.01
-    ) {
-      const normFreq =
-        (this.wave.frequency - limits.minFrequency) /
-        Math.max(0.001, limits.maxFrequency - limits.minFrequency);
-      const speedFactor =
-        FREQ_CHANGE_BASE + Math.pow(normFreq, 1.15) * FREQ_CHANGE_SCALE;
-      this.wave.frequency = clamp(
-        this.wave.frequency - frame.frequencyAxis * speedFactor * dt,
-        limits.minFrequency,
-        limits.maxFrequency,
-      );
+    if (this.permissions.frequency && !zoneLocks.frequency) {
+      if (Math.abs(frame.frequencyAxis) > 0.01) {
+        const normFreq =
+          (this.wave.frequency - limits.minFrequency) /
+          Math.max(0.001, limits.maxFrequency - limits.minFrequency);
+        const speedFactor =
+          FREQ_CHANGE_BASE + Math.pow(normFreq, 1.15) * FREQ_CHANGE_SCALE;
+        this.wave.frequency = clamp(
+          this.wave.frequency - frame.frequencyAxis * speedFactor * dt,
+          limits.minFrequency,
+          limits.maxFrequency,
+        );
+      }
+      if (Math.abs(frame.pinchFrequencyDelta) > 1e-5) {
+        this.wave.frequency = applyPinchFrequency(
+          this.wave.frequency,
+          frame.pinchFrequencyDelta,
+          limits.minFrequency,
+          limits.maxFrequency,
+        );
+      }
     }
 
-    if (
-      this.permissions.baselineShift &&
-      Math.abs(frame.baselineAxis) > 0.01
-    ) {
-      this.wave.baselineY = clamp(
-        this.wave.baselineY + frame.baselineAxis * BASELINE_CHANGE_SPEED * dt,
-        -BASELINE_LIMIT,
-        BASELINE_LIMIT,
-      );
+    if (this.permissions.baselineShift) {
+      if (frame.requestedBaselineY !== null) {
+        this.wave.baselineY = clamp(
+          frame.requestedBaselineY,
+          -BASELINE_LIMIT,
+          BASELINE_LIMIT,
+        );
+      } else {
+        if (Math.abs(frame.baselineAxis) > 0.01) {
+          this.wave.baselineY = clamp(
+            this.wave.baselineY + frame.baselineAxis * BASELINE_CHANGE_SPEED * dt,
+            -BASELINE_LIMIT,
+            BASELINE_LIMIT,
+          );
+        }
+        if (Math.abs(frame.touchBaselineDelta) > 1e-5) {
+          this.wave.baselineY = clamp(
+            this.wave.baselineY + frame.touchBaselineDelta * (BASELINE_LIMIT * 2),
+            -BASELINE_LIMIT,
+            BASELINE_LIMIT,
+          );
+        }
+      }
     }
 
-    // Z / X modulation: adjusts PWM Duty Cycle on Pulse wave, or Harmonic Blend when enabled
-    if (Math.abs(frame.modAxis) > 0.01) {
+    // Z / X modulation (or touch slider): adjusts PWM Duty Cycle on Pulse wave, or Harmonic Blend when enabled
+    if (frame.requestedModNormalized !== null) {
+      const norm = clamp(frame.requestedModNormalized, 0, 1);
+      if (this.wave.shape === 'pulse') {
+        this.wave.dutyCycle = 0.18 + norm * (0.82 - 0.18);
+      } else if (this.permissions.harmonicBlend) {
+        this.wave.harmonicMix = norm * 0.62;
+      }
+    } else if (Math.abs(frame.modAxis) > 0.01) {
       if (this.wave.shape === 'pulse') {
         this.wave.dutyCycle = clamp(
           (this.wave.dutyCycle ?? 0.28) + frame.modAxis * DUTY_CHANGE_SPEED * realDt,
@@ -928,9 +1035,11 @@ export class GameEngine {
       this.tutorialShownElapsed += realDt;
       const done =
         (this.activeTutorial.action === 'frequency' &&
-          Math.abs(frame.frequencyAxis) > 0.15) ||
+          (Math.abs(frame.frequencyAxis) > 0.15 ||
+            Math.abs(frame.pinchFrequencyDelta) > 0.003)) ||
         (this.activeTutorial.action === 'amplitude' &&
-          Math.abs(frame.amplitudeAxis) > 0.15) ||
+          (Math.abs(frame.amplitudeAxis) > 0.15 ||
+            Math.abs(frame.pinchAmplitudeDelta) > 0.003)) ||
         (this.activeTutorial.action === 'shape-square' &&
           this.wave.shape === 'square') ||
         (this.activeTutorial.action === 'shape-pulse' &&
@@ -940,11 +1049,14 @@ export class GameEngine {
         (this.activeTutorial.action === 'phase-invert' && didManualInvert) ||
         (this.activeTutorial.action === 'focus' && this.focusActive) ||
         (this.activeTutorial.action === 'baseline' &&
-          Math.abs(frame.baselineAxis) > 0.15) ||
+          (Math.abs(frame.baselineAxis) > 0.15 ||
+            Math.abs(frame.touchBaselineDelta) > 0.003 ||
+            frame.requestedBaselineY !== null)) ||
         (this.activeTutorial.action === 'flatline' && this.flatlineActive) ||
         (this.activeTutorial.action === 'overclock' && this.overclockActive) ||
         (this.activeTutorial.action === 'harmonic' &&
-          Math.abs(frame.modAxis) > 0.15) ||
+          (Math.abs(frame.modAxis) > 0.15 ||
+            frame.requestedModNormalized !== null)) ||
         (this.activeTutorial.action === 'timed' &&
           this.tutorialShownElapsed > 4.5);
 
@@ -1283,6 +1395,8 @@ export class GameEngine {
   private finishLevelRun(): void {
     this.screen = 'complete';
     this.completeFade = 0;
+    this.input.clearTransientControls();
+    this.clearPendingDirectInputs();
     this.audio.playLevelComplete();
     const py = evaluateEffectiveWaveAt(
       this.wave,

@@ -71,6 +71,8 @@ export const LEVEL_7_PULSE_WIDTH: LevelDef = {
         'Press ; (or 5) for PULSE wave and hold Z / X to shift duty cycle — stay high or low longer!',
       hintGamepad:
         'Press D-Pad Up for PULSE wave and D-Pad Left/Right to shift duty cycle!',
+      hintTouch:
+        'Tap PWM bottom-right and slide the DUTY bar bottom-left — stay high or low longer!',
       action: 'shape-pulse',
     },
     {
@@ -81,6 +83,8 @@ export const LEVEL_7_PULSE_WIDTH: LevelDef = {
         'Hold C to collapse your wave into a straight laser beam and thread needle-thin corridors (watch heat)!',
       hintGamepad:
         'Hold RB to collapse your wave into a straight laser beam for needle-thin corridors!',
+      hintTouch:
+        'Hold FLAT bottom-left to collapse your wave into a straight beam (watch heat)!',
       action: 'flatline',
     },
     {

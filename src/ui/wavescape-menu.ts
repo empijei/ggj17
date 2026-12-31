@@ -89,6 +89,8 @@ export class WavescapeMenu extends LitElement {
         rgba(8, 10, 22, 0.82)
       );
       overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
     }
 
     .card {
@@ -659,6 +661,58 @@ export class WavescapeMenu extends LitElement {
     .close-credits-btn:hover {
       background: rgba(255, 255, 255, 0.16);
     }
+
+    @media (max-width: 600px), (max-height: 620px) {
+      :host {
+        align-items: flex-start;
+        padding: max(12px, env(safe-area-inset-top))
+          max(12px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom))
+          max(12px, env(safe-area-inset-left));
+      }
+
+      .card {
+        padding: 46px 16px 16px;
+        margin: auto 0;
+      }
+
+      .settings-btn,
+      .credits-btn {
+        top: 12px;
+        padding: 5px 10px;
+        font-size: 10px;
+      }
+
+      .settings-btn {
+        right: 12px;
+      }
+
+      .credits-btn {
+        left: 12px;
+      }
+
+      .controls-grid {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+
+      .modes-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+      }
+
+      .mode-btn {
+        padding: 8px 6px;
+      }
+
+      .mode-title {
+        font-size: 10px;
+      }
+
+      .mode-sub {
+        font-size: 9px;
+      }
+    }
   `;
 
   private emit(name: string, detail?: unknown): void {
@@ -820,18 +874,37 @@ export class WavescapeMenu extends LitElement {
         </div>
 
         <div class="controls-grid">
-          <div class="ctrl-item">
-            <span class="kbd">A/D • W/S</span><span>Freq / Amp</span>
-          </div>
-          <div class="ctrl-item">
-            <span class="kbd">H J K L ;</span><span>Sine/Tri/Saw/Sqr/PWM</span>
-          </div>
-          <div class="ctrl-item">
-            <span class="kbd">F / SHIFT / B</span><span>Invert / Focus / Boost</span>
-          </div>
-          <div class="ctrl-item">
-            <span class="kbd">Q/E • C • Z/X</span><span>Axis / Flatline / Mod</span>
-          </div>
+          ${typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(pointer: coarse)').matches
+            ? html`
+                <div class="ctrl-item">
+                  <span class="kbd">Pinch ↔ / ↕</span><span>Freq / Amp</span>
+                </div>
+                <div class="ctrl-item">
+                  <span class="kbd">Bottom-Right</span><span>Wave Shapes</span>
+                </div>
+                <div class="ctrl-item">
+                  <span class="kbd">Bottom-Left</span><span>Focus / Flat / Boost / 180°</span>
+                </div>
+                <div class="ctrl-item">
+                  <span class="kbd">Drag / Left Rail</span><span>Axis &amp; Duty / Harm</span>
+                </div>
+              `
+            : html`
+                <div class="ctrl-item">
+                  <span class="kbd">A/D • W/S</span><span>Freq / Amp</span>
+                </div>
+                <div class="ctrl-item">
+                  <span class="kbd">H J K L ;</span><span>Sine/Tri/Saw/Sqr/PWM</span>
+                </div>
+                <div class="ctrl-item">
+                  <span class="kbd">F / SHIFT / B</span><span>Invert / Focus / Boost</span>
+                </div>
+                <div class="ctrl-item">
+                  <span class="kbd">Q/E • C • Z/X</span><span>Axis / Flatline / Mod</span>
+                </div>
+              `}
         </div>
 
         <div class="options-row">

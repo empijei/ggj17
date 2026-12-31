@@ -62,6 +62,8 @@ export const LEVEL_3_SHAPES: LevelDef = {
         'Match the waveform icon on a barrier (H Sine • J Tri • K Saw • L Square) to pass straight through!',
       hintGamepad:
         'Match the waveform icon on a barrier (A/B/X/Y) to pass straight through!',
+      hintTouch:
+        'Tap the matching waveform button bottom-right (SINE / TRI / SAW / SQR) to pass through!',
       action: 'any-shape',
     },
   ],

@@ -61,6 +61,8 @@ export const LEVEL_4_ELEGANCE: LevelDef = {
         'Press F to instantly flip your wave 180° vertically — ideal for dodging circular clusters!',
       hintGamepad:
         'Press LB / RB to instantly flip your wave 180° vertically — ideal for dodging clusters!',
+      hintTouch:
+        'Tap 180° bottom-left to instantly flip your wave vertically — ideal for dodging clusters!',
       action: 'phase-invert',
     },
   ],

@@ -70,6 +70,8 @@ export const LEVEL_6_OVERCLOCK: LevelDef = {
         'Amber cracked walls shatter on impact when riding SAW (K) or SQUARE (L)!',
       hintGamepad:
         'Amber cracked walls shatter on impact when riding SAW (X) or SQUARE (Y)!',
+      hintTouch:
+        'Amber cracked walls shatter on impact when riding SAW or SQR (tap bottom-right)!',
       action: 'any-shape',
     },
     {
@@ -90,6 +92,8 @@ export const LEVEL_6_OVERCLOCK: LevelDef = {
         'Frequency is locked inside yellow Jammer fields — use Q / E to shift your wave axis up/down!',
       hintGamepad:
         'Frequency is locked inside yellow Jammer fields — use Amplitude + Shapes to adapt!',
+      hintTouch:
+        'Frequency is locked inside yellow Jammer fields — drag vertically or use the left AXIS rail!',
       action: 'baseline',
     },
   ],

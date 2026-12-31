@@ -73,6 +73,8 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
         'Hold A / D (or ← / →) to compress & stretch the wave around the pillars',
       hintGamepad:
         'Tilt Left Stick ← / → to compress & stretch the wave around the pillars',
+      hintTouch:
+        'Pinch ↔ horizontally with 2 fingers to compress & stretch the wave around the pillars',
       action: 'frequency',
     },
     {
@@ -83,6 +85,8 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
         'Hold S / ↓ to shrink wave height for the corridor, then W / ↑ to grow around the core',
       hintGamepad:
         'Tilt Left Stick ↓ to shrink for the corridor, then ↑ to grow around the core',
+      hintTouch:
+        'Pinch ↕ vertically with 2 fingers to shrink for the corridor, then spread apart around the core',
       action: 'amplitude',
     },
     {
@@ -93,6 +97,8 @@ export const LEVEL_1_FREQUENCY: LevelDef = {
         'Press H (Sine) J (Tri) K (Saw) L (Square) — Square edges teleport across cyan rails!',
       hintGamepad:
         'Press A/B/X/Y to morph shape — Y (Square) teleports across cyan center rails!',
+      hintTouch:
+        'Tap SINE / TRI / SAW / SQR bottom-right — Square edges teleport across cyan center rails!',
       action: 'shape-square',
     },
   ],

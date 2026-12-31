@@ -86,6 +86,8 @@ export class WavescapeSettings extends LitElement {
       width: min(540px, 100%);
       max-height: 90vh;
       overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
       padding: 26px 24px;
       border-radius: 20px;
       background: rgba(11, 15, 28, 0.95);
@@ -276,6 +278,20 @@ export class WavescapeSettings extends LitElement {
       font-weight: 800;
       letter-spacing: 0.14em;
       text-transform: uppercase;
+    }
+
+    @media (max-width: 520px) {
+      .panel {
+        padding: 20px 16px;
+      }
+
+      .bindings-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .slider-row {
+        grid-template-columns: 82px 1fr 38px;
+      }
     }
   `;
 

@@ -17,6 +17,12 @@ import {
   validateLevelDef,
 } from '../src/levels/index.ts';
 import { sampleGhostAtX } from '../src/engine/ghost.ts';
+import { InputManager } from '../src/engine/input.ts';
+import {
+  TouchGestureTracker,
+  applyPinchAmplitude,
+  applyPinchFrequency,
+} from '../src/engine/touchGestures.ts';
 import { DEFAULT_KEY_BINDINGS, formatKeyCode } from '../src/engine/storage.ts';
 import {
   EndlessChunkGenerator,
@@ -213,4 +219,135 @@ test('all 10 built-in campaign levels pass schema validation', () => {
       `Level ${level.id} had errors: ${errors.join(', ')}`,
     );
   }
+});
+
+test('TouchGestureTracker maps horizontal pinch to freq, vertical pinch to amp, and guards lift-off', () => {
+  const tracker = new TouchGestureTracker();
+  const vw = 800;
+  const vh = 400;
+
+  // 1-finger down within slop yields zero drag
+  assert.equal(tracker.onPointerDown(1, 200, 200), null);
+  const smallMove = tracker.onPointerMove(1, 202, 208, vw, vh);
+  assert.equal(smallMove.singleDragYNorm, 0);
+  assert.equal(smallMove.pinchPoints, null);
+
+  // Exceed vertical slop (dragging upward => positive baseline delta)
+  const engageMove = tracker.onPointerMove(1, 202, 180, vw, vh);
+  assert.equal(engageMove.singleDragYNorm, 0); // No initial jump on engagement
+  const dragMove = tracker.onPointerMove(1, 202, 128, vw, vh);
+  assert.ok(dragMove.singleDragYNorm > 0.2);
+
+  // Second finger initiates pinch pair (spanX = 100, spanY = 100)
+  const pts = tracker.onPointerDown(2, 302, 228);
+  assert.ok(pts && pts.length === 2);
+
+  // Pure horizontal spread (+60px X, 0px Y)
+  const hSpread = tracker.onPointerMove(2, 362, 228, vw, vh);
+  assert.ok(hSpread.pinchXNorm > 0);
+  assert.equal(hSpread.pinchYNorm, 0);
+  assert.equal(hSpread.singleDragYNorm, 0);
+
+  // Pure vertical pinch in (0px X, -40px Y)
+  const vPinch = tracker.onPointerMove(2, 362, 188, vw, vh);
+  assert.equal(vPinch.pinchXNorm, 0);
+  assert.ok(vPinch.pinchYNorm < 0);
+
+  // Simultaneous diagonal spread (+20px X, +30px Y)
+  const diag = tracker.onPointerMove(2, 382, 218, vw, vh);
+  assert.ok(diag.pinchXNorm > 0);
+  assert.ok(diag.pinchYNorm > 0);
+
+  // Third finger adds & lifts with no spike after re-anchor
+  tracker.onPointerDown(3, 700, 350);
+  const afterThirdLift = tracker.onPointerUp(2);
+  assert.ok(afterThirdLift && afterThirdLift.length === 2);
+  const steadyMove = tracker.onPointerMove(3, 700, 350, vw, vh);
+  assert.equal(steadyMove.pinchXNorm, 0);
+  assert.equal(steadyMove.pinchYNorm, 0);
+
+  // Lifting down to 1 finger after a pinch MUST NOT emit single-finger drag
+  assert.equal(tracker.onPointerUp(3), null);
+  const leftover = tracker.onPointerMove(1, 202, 20, vw, vh);
+  assert.equal(leftover.singleDragYNorm, 0);
+  assert.equal(leftover.pinchXNorm, 0);
+  assert.equal(leftover.pinchYNorm, 0);
+
+  // Lifting last finger fully resets gesture state
+  assert.equal(tracker.onPointerUp(1), null);
+  assert.equal(tracker.onPointerDown(4, 100, 200), null);
+  tracker.onPointerMove(4, 100, 170, vw, vh);
+  const freshDrag = tracker.onPointerMove(4, 100, 140, vw, vh);
+  assert.ok(freshDrag.singleDragYNorm > 0);
+});
+
+test('applyPinchFrequency and applyPinchAmplitude respect signs, clamping, and wave continuity', () => {
+  const minF = 0.34;
+  const maxF = 2.2;
+  const baseF = 0.9;
+  const stretched = applyPinchFrequency(baseF, 0.35, minF, maxF);
+  const compressed = applyPinchFrequency(baseF, -0.35, minF, maxF);
+  assert.ok(stretched < baseF);
+  assert.ok(compressed > baseF);
+  assert.equal(applyPinchFrequency(baseF, 5, minF, maxF), minF);
+  assert.equal(applyPinchFrequency(baseF, -5, minF, maxF), maxF);
+
+  const wave: WaveState = {
+    shape: 'sine',
+    amplitude: 2.0,
+    frequency: baseF,
+    speed: 3.0,
+    offset: 12,
+    phaseRad: 0.77,
+    baselineY: 0.25,
+  };
+  assert.equal(
+    evaluateWaveAt(wave, 0),
+    evaluateWaveAt({ ...wave, frequency: compressed }, 0),
+  );
+
+  const minA = 0.25;
+  const maxA = 3.9;
+  assert.ok(applyPinchAmplitude(2.0, 0.2, minA, maxA) > 2.0);
+  assert.ok(applyPinchAmplitude(2.0, -0.2, minA, maxA) < 2.0);
+  assert.equal(applyPinchAmplitude(2.0, 5, minA, maxA), maxA);
+  assert.equal(applyPinchAmplitude(2.0, -5, minA, maxA), minA);
+});
+
+test('InputManager accumulates/clears touch pinch deltas, UI holds, and targets', () => {
+  const input = new InputManager();
+  input.addTouchPinchDelta(0.15, -0.1);
+  input.addTouchPinchDelta(0.05, 0.25);
+  input.addTouchBaselineDelta(0.12);
+  input.setFocusFromUI(true, true);
+  input.setFlatlineFromUI(true, true);
+  input.setOverclockFromUI(true, true);
+  input.setBaselineTargetFromUI(1.4, true);
+  input.setModTargetFromUI(0.65, true);
+
+  const f1 = input.poll();
+  assert.equal(f1.activeDevice, 'touch');
+  assert.ok(Math.abs(f1.pinchFrequencyDelta - 0.2) < 1e-6);
+  assert.ok(Math.abs(f1.pinchAmplitudeDelta - 0.15) < 1e-6);
+  assert.ok(Math.abs(f1.touchBaselineDelta - 0.12) < 1e-6);
+  assert.equal(f1.focusHeld, true);
+  assert.equal(f1.flatlineHeld, true);
+  assert.equal(f1.overclockHeld, true);
+  assert.equal(f1.requestedBaselineY, 1.4);
+  assert.equal(f1.requestedModNormalized, 0.65);
+
+  // One-shot deltas & targets clear on poll; holds stay active until released or cleared
+  const f2 = input.poll();
+  assert.equal(f2.pinchFrequencyDelta, 0);
+  assert.equal(f2.pinchAmplitudeDelta, 0);
+  assert.equal(f2.touchBaselineDelta, 0);
+  assert.equal(f2.requestedBaselineY, null);
+  assert.equal(f2.requestedModNormalized, null);
+  assert.equal(f2.focusHeld, true);
+
+  input.clearTransientControls();
+  const f3 = input.poll();
+  assert.equal(f3.focusHeld, false);
+  assert.equal(f3.flatlineHeld, false);
+  assert.equal(f3.overclockHeld, false);
 });

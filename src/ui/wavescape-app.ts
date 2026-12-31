@@ -20,6 +20,10 @@ import {
   saveSettings,
 } from '../engine/storage.ts';
 import { PixiWaveRenderer } from '../render/pixiRenderer.ts';
+import {
+  TouchGestureTracker,
+  type TouchPoint,
+} from '../engine/touchGestures.ts';
 import { createStarterCustomLevel } from './wavescape-editor.ts';
 import './wavescape-hud.ts';
 import './wavescape-menu.ts';
@@ -56,11 +60,15 @@ export class WavescapeApp extends LitElement {
   @state()
   private customLevel: LevelDef = createStarterCustomLevel();
 
+  @state()
+  private pinchVisual: readonly [TouchPoint, TouchPoint] | null = null;
+
   private restartConfirmFromPaused = false;
   private unlockAllLast = false;
   private engine = new GameEngine(LEVELS[0], LEVELS.length > 1);
   private renderer = new PixiWaveRenderer();
 
+  private touchTracker = new TouchGestureTracker();
   private pointerActive = false;
   private pointerOriginX = 0;
   private pointerOriginY = 0;
@@ -175,12 +183,42 @@ export class WavescapeApp extends LitElement {
     }
   `;
 
+  private readonly onPreventSafariGesture = (e: Event): void => {
+    e.preventDefault();
+  };
+
+  private readonly onWindowBlur = (): void => {
+    this.resetTouchGestures();
+  };
+
+  private resetTouchGestures(): void {
+    this.touchTracker.reset();
+    this.pinchVisual = null;
+    this.pointerActive = false;
+    this.engine.input.setPointerAxes(0, 0);
+  }
+
   override async firstUpdated(): Promise<void> {
+    this.stageHost.addEventListener(
+      'gesturestart',
+      this.onPreventSafariGesture,
+      { passive: false },
+    );
+    this.stageHost.addEventListener(
+      'gesturechange',
+      this.onPreventSafariGesture,
+      { passive: false },
+    );
+    window.addEventListener('blur', this.onWindowBlur);
+
     await this.renderer.mount(this.stageHost);
     this.engine.applySettings(this.settings);
     this.engine.setCallbacks(
       (renderState) => this.renderer.render(renderState),
       (snapshot) => {
+        if (snapshot.screen !== 'playing' && this.pinchVisual !== null) {
+          this.resetTouchGestures();
+        }
         this.hud = snapshot;
       },
       (result) => {
@@ -219,6 +257,15 @@ export class WavescapeApp extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener('keydown', this.onConfirmKeyDown, true);
+    window.removeEventListener('blur', this.onWindowBlur);
+    this.stageHost?.removeEventListener(
+      'gesturestart',
+      this.onPreventSafariGesture,
+    );
+    this.stageHost?.removeEventListener(
+      'gesturechange',
+      this.onPreventSafariGesture,
+    );
     this.engine.stopLoop();
     this.renderer.destroy();
   }
@@ -242,6 +289,7 @@ export class WavescapeApp extends LitElement {
     if (screen !== 'playing' && screen !== 'paused') return;
 
     this.restartConfirmFromPaused = screen === 'paused';
+    this.resetTouchGestures();
     if (screen === 'playing') {
       this.engine.setPaused(true);
     }
@@ -330,14 +378,60 @@ export class WavescapeApp extends LitElement {
   }
 
   private onPointerDown(e: PointerEvent): void {
+    if (e.pointerType === 'touch') {
+      e.preventDefault();
+      if (this.hud?.screen !== 'playing') return;
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failures on synthetic events
+      }
+      this.engine.input.markTouchActive();
+      this.pinchVisual = this.touchTracker.onPointerDown(
+        e.pointerId,
+        e.clientX,
+        e.clientY,
+      );
+      return;
+    }
+
     if (this.hud?.screen !== 'playing') return;
     this.pointerActive = true;
     this.pointerOriginX = e.clientX;
     this.pointerOriginY = e.clientY;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture failures
+    }
   }
 
   private onPointerMove(e: PointerEvent): void {
+    if (e.pointerType === 'touch') {
+      e.preventDefault();
+      if (this.hud?.screen !== 'playing') return;
+      const w = this.stageHost?.clientWidth || window.innerWidth;
+      const h = this.stageHost?.clientHeight || window.innerHeight;
+      const delta = this.touchTracker.onPointerMove(
+        e.pointerId,
+        e.clientX,
+        e.clientY,
+        w,
+        h,
+      );
+      if (delta.pinchXNorm !== 0 || delta.pinchYNorm !== 0) {
+        this.engine.input.addTouchPinchDelta(
+          delta.pinchXNorm,
+          delta.pinchYNorm,
+        );
+      }
+      if (delta.singleDragYNorm !== 0) {
+        this.engine.input.addTouchBaselineDelta(delta.singleDragYNorm);
+      }
+      this.pinchVisual = delta.pinchPoints;
+      return;
+    }
+
     if (!this.pointerActive || this.hud?.screen !== 'playing') return;
     const dx = (e.clientX - this.pointerOriginX) / 80;
     const dy = (this.pointerOriginY - e.clientY) / 80;
@@ -347,7 +441,11 @@ export class WavescapeApp extends LitElement {
     );
   }
 
-  private onPointerUp(): void {
+  private onPointerUp(e: PointerEvent): void {
+    if (e.pointerType === 'touch') {
+      this.pinchVisual = this.touchTracker.onPointerUp(e.pointerId);
+      return;
+    }
     this.pointerActive = false;
     this.engine.input.setPointerAxes(0, 0);
   }
@@ -368,9 +466,34 @@ export class WavescapeApp extends LitElement {
         ? html`
             <wavescape-hud
               .snapshot=${this.hud}
-              @select-shape=${(e: CustomEvent<WaveShape>) =>
-                this.engine.selectShapeFromUI(e.detail)}
-              @phase-invert=${() => this.engine.triggerPhaseInvertFromUI()}
+              .pinchVisual=${this.pinchVisual}
+              @select-shape=${(
+                e: CustomEvent<{ shape: WaveShape; isTouch: boolean }>,
+              ) =>
+                this.engine.selectShapeFromUI(e.detail.shape, e.detail.isTouch)}
+              @phase-invert=${(e: CustomEvent<{ isTouch?: boolean }>) =>
+                this.engine.triggerPhaseInvertFromUI(Boolean(e.detail?.isTouch))}
+              @focus-hold=${(e: CustomEvent<{ held: boolean; isTouch: boolean }>) =>
+                this.engine.setFocusFromUI(e.detail.held, e.detail.isTouch)}
+              @flatline-hold=${(
+                e: CustomEvent<{ held: boolean; isTouch: boolean }>,
+              ) =>
+                this.engine.setFlatlineFromUI(e.detail.held, e.detail.isTouch)}
+              @overclock-hold=${(
+                e: CustomEvent<{ held: boolean; isTouch: boolean }>,
+              ) =>
+                this.engine.setOverclockFromUI(e.detail.held, e.detail.isTouch)}
+              @baseline-change=${(
+                e: CustomEvent<{ value: number; isTouch: boolean }>,
+              ) =>
+                this.engine.setBaselineFromUI(e.detail.value, e.detail.isTouch)}
+              @mod-change=${(
+                e: CustomEvent<{ value: number; isTouch: boolean }>,
+              ) =>
+                this.engine.setModNormalizedFromUI(
+                  e.detail.value,
+                  e.detail.isTouch,
+                )}
               @toggle-pause=${() =>
                 this.engine.setPaused(this.hud?.screen !== 'paused')}
               @toggle-mute=${() => this.engine.toggleMute()}
@@ -396,6 +519,7 @@ export class WavescapeApp extends LitElement {
                 this.onStartEndless(e.detail.daily)}
               @open-editor=${() => this.engine.enterEditorScreen()}
               @open-settings=${() => {
+                this.resetTouchGestures();
                 this.showSettings = true;
               }}
             ></wavescape-menu>
@@ -431,6 +555,7 @@ export class WavescapeApp extends LitElement {
               @next-level=${() => this.onNextLevel()}
               @back-to-editor=${() => this.engine.enterEditorScreen()}
               @open-settings=${() => {
+                this.resetTouchGestures();
                 this.showSettings = true;
               }}
               @change-speed=${(e: CustomEvent<number>) =>
